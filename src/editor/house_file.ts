@@ -1,5 +1,5 @@
-import { compileScene, ContentError, createMatch, sceneSchema, type SceneFile } from 'furnicrazy-core';
-import { allObjects, classic, makeRules, objectRules, readyFurniture } from 'furnicrazy-core/content';
+import type { SceneFile } from 'furnicrazy-core';
+import { allObjects, objectRules, problemsWith } from 'furnicrazy-core/content';
 
 /** Everything snaps to this many centimetres. */
 export const SNAP = 10;
@@ -22,26 +22,8 @@ export const FLOOR_LOOKS: [string, string][] = [
 ];
 export const objectName = (id: string) => allObjects.find((o) => o.rules.id === id)?.name ?? id;
 
-/** What stops the house from being played, or an empty list. */
-export function problemsOf(file: SceneFile): string[] {
-  const parsed = sceneSchema.safeParse(file);
-  if (!parsed.success) {
-    return parsed.error.issues.map(({ path: [list, place, ...rest], message }) => {
-      // Told by its id, not by its place in the list.
-      const item = (file as unknown as Record<string, { id?: string }[]>)[String(list)]?.[place as number];
-      return `${[list ?? 'file', item?.id ?? place, ...rest].filter((p) => p !== undefined).join('.')}: ${message}`;
-    });
-  }
-  try {
-    const kinds = readyFurniture();
-    const scene = compileScene(parsed.data, objectRules);
-    createMatch(scene, makeRules({ ...classic, furniture: 12 }), Array.from({ length: 8 }, (_, i) => kinds[i % kinds.length]!), kinds, 1); // prettier-ignore
-    return [];
-  } catch (error) {
-    if (error instanceof ContentError) return error.issues;
-    throw error;
-  }
-}
+/** The same check as on the server. */
+export const problemsOf = (file: SceneFile) => problemsWith(JSON.stringify(file));
 
 /** What a problem is about, so that it can be selected. */
 export function subjectOf(issue: string): Selected | null {

@@ -1,11 +1,12 @@
 import { useState } from 'preact/hooks';
-import { classic } from 'furnicrazy-core/content';
+import { classic, OWN } from 'furnicrazy-core/content';
 import { Chat } from './chat.tsx';
 import { KeySettings } from './key_settings.tsx';
 import { FurniturePicker } from './picker.tsx';
-import { OwnHouse, SettingsForm } from './settings_form.tsx';
+import { HowTo } from './how_to.tsx';
+import { OwnHouse, OwnNumbers, SettingsForm } from './settings_form.tsx';
 import { Volume } from './volume.tsx';
-import { isHost, leave, pick, players, room, settings, tell, you } from './store.ts';
+import { isHost, isTouch, leave, pick, players, room, settings, tell, you } from './store.ts';
 
 function Invitation() {
   const [copied, setCopied] = useState(false);
@@ -62,6 +63,8 @@ export function Lobby() {
         </ul>
         <SettingsForm values={settings.value} locked={!isHost.value} />
         {isHost.value && <OwnHouse />}
+        {isHost.value && <OwnNumbers />}
+        {!isHost.value && settings.value.numbers === OWN && <p class="note">這個房間用的不是正式的數值，傢俱可能跟平常不一樣。</p>}
       </section>
       <section class="card">
         <FurniturePicker chosen={pick.value} />
@@ -80,8 +83,9 @@ export function Lobby() {
         )}
       </section>
       <section class="card">
-        <h2>按鍵和聲音</h2>
-        <KeySettings />
+        <HowTo />
+        <h2>{isTouch.value ? '聲音' : '按鍵和聲音'}</h2>
+        {!isTouch.value && <KeySettings />}
         <Volume />
       </section>
       <section class="card talk">

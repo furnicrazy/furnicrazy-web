@@ -12,7 +12,7 @@ export interface Alive {
   stride: number;
   moving: boolean;
   /** `at`: 0-1 is the first phase of the action, 1-2 the second, and so on. */
-  action?: { motion: string; at: number };
+  action?: { motion: string; at: number; /** How far the motion goes, if not as in the model. */ amp?: number };
 }
 
 function ease(kind: Ease | undefined, u: number) {
@@ -52,13 +52,13 @@ function valueAt(track: Track, x: number): number {
 export function poseOf(motions: Record<string, MotionRef>, clips: Record<string, Clip>, alive: Alive | undefined, struck: number | undefined): Pose {
   if (!alive && struck === undefined) return REST;
   const pose: Pose = {};
-  const play = (name: string, x: number) => {
+  const play = (name: string, x: number, amp?: number) => {
     const motion = motions[name] ?? sharedMotions[name];
     const clip = motion && clips[motion.clip];
     if (!clip) return;
     for (const track of clip.tracks) {
       const joint = (pose[track.on] ??= {});
-      joint[track.ch] = (joint[track.ch] ?? 0) + valueAt(track, x) * (motion.amp ?? 1);
+      joint[track.ch] = (joint[track.ch] ?? 0) + valueAt(track, x) * (amp ?? motion.amp ?? 1);
     }
   };
   if (struck !== undefined) play('hit', struck);
@@ -66,6 +66,6 @@ export function poseOf(motions: Record<string, MotionRef>, clips: Record<string,
   play('reveal', alive.since);
   if (alive.moving) play('move', alive.stride);
   else if (!alive.action) play('idle', alive.since);
-  if (alive.action) play(alive.action.motion, alive.action.at);
+  if (alive.action) play(alive.action.motion, alive.action.at, alive.action.amp);
   return pose;
 }

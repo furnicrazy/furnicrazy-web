@@ -81,8 +81,8 @@ export class MatchClient {
   constructor(start: Start, send: (message: Input) => void) {
     this.start = start;
     this.send = send;
-    const rules = makeRules(modeById(start.mode));
-    // Who has won is for the server to say; here only one player is known at all.
+    // When the match ends and who has won is for the server to say; here only one player is known at all.
+    const rules = makeRules({ ...modeById(start.mode), seconds: null }, start.numbers);
     for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
     this.rules = rules;
     this.scene = compileScene(sceneSchema.parse(start.scene), objectRules);
@@ -104,6 +104,11 @@ export class MatchClient {
   }
   get hz() {
     return this.start.hz;
+  }
+  /** Seconds until the match is over, or null if it has no limit. */
+  get secondsLeft() {
+    const { seconds } = this.start;
+    return seconds === null ? null : Math.max(0, seconds - (this.latest?.tick ?? 0) / this.hz);
   }
   /** Length of the next tick. A little off while too many or too few inputs wait on the server, until that is even again. */
   get tickSeconds() {
@@ -254,7 +259,7 @@ export class MatchClient {
     const outlines = world.bodies.filter((b) => b !== me).map(outlineOf);
     const known = blockersFor(world, rules, me, eye, outlines);
     const solids = new Map(world.solids.map((s) => [s.id, s]));
-    const range = rules.mode.sightRadius;
+    const range = rules.kinds[me.kind]!.sight;
     const seenSolids = new Map<string, boolean>();
     const storey = storeyOf(world.storeys, me.z);
     for (const s of world.solids) {
@@ -262,7 +267,7 @@ export class MatchClient {
       seenSolids.set(s.id, canSee(eye, range, { ...s, key: s.id }, known));
     }
     const blockers = known.map((b) => ({ ...b, stand: solids.get(b.key)?.stand ?? false, loose: !solids.has(b.key) }));
-    return { eye, blockers, seenSolids };
+    return { eye, range, blockers, seenSolids };
   }
 
   private others(lightAt: (x: number, y: number) => number): Drawn[] {
@@ -323,7 +328,9 @@ export class MatchClient {
     const length = def.phases[action.phase]?.seconds ?? 1;
     const at = action.phase + Math.min(1, action.progress + later / length);
     // The clip for hiding spends its first half with open eyes.
-    return action.id === 'hide' ? { motion: 'hide', at: at * 2 } : { motion: action.id.split('.').at(-1)!, at };
+    if (action.id === 'hide') return { motion: 'hide', at: at * 2 };
+    const motion = action.id.split('.').at(-1)!;
+    return motion === 'jump' ? { motion, at, amp: this.rules.kinds[kind]!.hop } : { motion, at };
   }
 
   private ownDrawn(me: Body, at: { x: number; y: number; z: number }): Drawn {

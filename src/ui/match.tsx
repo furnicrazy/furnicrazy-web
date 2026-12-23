@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { reachableMover, type Intent, type Mover, type World } from 'furnicrazy-core';
 import { keyName } from '../play/keys.ts';
@@ -8,7 +8,7 @@ import { Player } from '../play/player.ts';
 import { takeTouch } from '../play/touch.ts';
 import { Chat } from './chat.tsx';
 import { KeySettings } from './key_settings.tsx';
-import { bindings, focus, isTouch, leave, left, practice, practise } from './store.ts';
+import { bindings, focus, isTouch, leave, left, practice, practise, trying } from './store.ts';
 import { TouchPad } from './touch_pad.tsx';
 import { Volume } from './volume.tsx';
 
@@ -22,6 +22,8 @@ interface Hud {
   /** Null if the furniture has none. */
   skill: number | null;
   door: string | null;
+  /** Seconds until the match is over, or null without a limit. */
+  secondsLeft: number | null;
 }
 const hud = signal<Hud | null>(null);
 
@@ -39,6 +41,7 @@ function readHud(client: MatchClient): Hud | null {
       attack: 0,
       skill: null,
       door: null,
+      secondsLeft: client.secondsLeft,
     };
   const actor = self.actor!;
   const kind = rules.kinds[self.kind]!;
@@ -63,6 +66,7 @@ function readHud(client: MatchClient): Hud | null {
     attack: waiting('attack') ?? 0,
     skill: waiting('skill'),
     door: door && doorVerb(door),
+    secondsLeft: client.secondsLeft,
   };
 }
 
@@ -72,6 +76,42 @@ const Pip = ({ name, code, waiting }: { name: string; code: string; waiting: num
     {name}
   </span>
 );
+
+/** Leaving breaks the furniture, so while it stands the button asks once more. */
+function LeaveButton() {
+  const [sure, setSure] = useState(false);
+  const costly = hud.value?.alive && !practice.value;
+  return (
+    <button type="button" onClick={() => (costly && !sure ? setSure(true) : leave())}>
+      {sure ? '傢俱會壞掉，真的離開' : trying.value ? '回後台' : '離開'}
+    </button>
+  );
+}
+
+const portrait = matchMedia('(orientation: portrait)');
+/** Asks for a phone to be turned; it can be played upright all the same. */
+function TurnHint() {
+  const [upright, setUpright] = useState(portrait.matches);
+  const [fine, setFine] = useState(false);
+  useEffect(() => {
+    const look = () => setUpright(portrait.matches);
+    portrait.addEventListener('change', look);
+    return () => portrait.removeEventListener('change', look);
+  }, []);
+  if (!isTouch.value || !upright || fine) return null;
+  return (
+    <section class="turn-hint card" role="status">
+      <p>把手機轉成橫的，看得比較清楚。</p>
+      <button type="button" onClick={() => setFine(true)}>
+        直的也可以
+      </button>
+    </section>
+  );
+}
+
+/** From here on the clock stands out. */
+const HURRY_SECONDS = 30;
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 function Menu() {
   if (focus.value !== 'menu') {
@@ -90,9 +130,7 @@ function Menu() {
         <button type="button" class="main" onClick={() => (focus.value = 'match')}>
           繼續玩
         </button>
-        <button type="button" onClick={leave}>
-          離開
-        </button>
+        <LeaveButton />
       </div>
     </aside>
   );
@@ -133,7 +171,14 @@ export function Match({ client }: { client: MatchClient }) {
     <main class={isTouch.value ? 'match touch' : 'match'}>
       <canvas ref={canvas} class="stage" />
       {!h && <p class="hint-bubble">正在走進房子…</p>}
-      {left.value !== null && <p class="left">剩下 {left.value} 個玩家</p>}
+      {trying.value && <p class="trying">試玩你調的數值</p>}
+      <TurnHint />
+      {(left.value !== null || h?.secondsLeft != null) && (
+        <p class={h?.secondsLeft != null && h.secondsLeft <= HURRY_SECONDS ? 'left hurry' : 'left'}>
+          {h?.secondsLeft != null && <time>{clock(h.secondsLeft)}</time>}
+          {left.value !== null && <span>剩下 {left.value} 個玩家</span>}
+        </p>
+      )}
       {h?.progress != null && <div class="ring" style={{ '--done': `${h.progress * 100}%` }} />}
       {h?.door && !isTouch.value && (
         <p class="hint-bubble">
@@ -159,9 +204,16 @@ export function Match({ client }: { client: MatchClient }) {
             </>
           )}
           {!h.alive && practice.value && (
-            <button type="button" class="main" onClick={practise}>
-              再練習一次
-            </button>
+            <div class="row">
+              <button type="button" class="main" onClick={practise}>
+                再來一次
+              </button>
+              {trying.value && (
+                <button type="button" onClick={leave}>
+                  回後台
+                </button>
+              )}
+            </div>
           )}
         </section>
       )}

@@ -48,8 +48,9 @@ export class Stage {
   private height = Number.NaN;
   private drawnAt = 0;
 
-  constructor(canvas: HTMLCanvasElement, house: House, sightRadius: number) {
-    this.shownRadius = sightRadius;
+  /** `framed`: how far around the middle the picture reaches, in metres. */
+  constructor(canvas: HTMLCanvasElement, house: House, framed: number) {
+    this.shownRadius = framed;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
@@ -61,7 +62,7 @@ export class Stage {
     const slots = brightnessSlots(house);
     this.floors = house.storeys;
     const material = new MeshLambertMaterial({ vertexColors: true });
-    this.shade = new SightShade(sightRadius, slots);
+    this.shade = new SightShade(slots);
     this.shade.apply(material);
     this.storeys = house.storeys.map((_, storey) => {
       const walls = new Mesh(houseMesh(house, storey, slots), material);

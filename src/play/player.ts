@@ -21,7 +21,7 @@ export class Player {
     this.intent = on.intent;
     this.beforeTick = on.beforeTick;
     this.afterTick = on.afterTick;
-    this.stage = new Stage(canvas, client.scene, client.rules.mode.sightRadius);
+    this.stage = new Stage(canvas, client.scene, client.rules.mode.framed);
     this.request = requestAnimationFrame(this.paint);
   }
 

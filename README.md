@@ -1,11 +1,12 @@
 # furnicrazy-web
 
-傢俱瘋（furnicrazy）的網頁：畫面、操作、聲音、等待室、畫房子的編輯器，以及單獨檢視物件的工作檯。
+傢俱瘋（furnicrazy）的網頁：畫面、操作、聲音、等待室、畫房子的編輯器，以及調整傢俱數值的後台。
 
 ## 專案報告
 
-- `index.html` 是遊戲，`editor.html` 是畫房子的編輯器，`workshop.html` 是物件工作檯。
+- `index.html` 是遊戲，`editor.html` 是畫房子的編輯器，`workshop.html` 是傢俱後台。
 - 電腦用鍵盤，按鍵可以自己改；手機左手拇指移動，右手按鈕攻擊。
+- 傢俱後台可以單獨看一件傢俱、做每個動作、調整數值、並排比較、存版本，也可以直接用調過的數值試玩。數值清單、上下限和效果都來自 `furnicrazy-core`，新增傢俱不用改後台。
 - 聲音全部由程式合成，沒有音檔。只有看得到的東西會出聲。
 - 自己的傢俱一按鍵就動：網頁用跟伺服器相同的規則先算，收到伺服器的結果再校正。
 - 看不到的地方是黑的，計算方式跟規則相同，邊緣有柔和的漸層。漸層的寬度在 `src/render/sight_shade.ts` 的 `SHADE`。
@@ -18,7 +19,8 @@
 | `src/audio` | 聲音的配方和播放 |
 | `src/ui` | 首頁、等待室、對戰畫面、手機按鈕、結算、聊天 |
 | `src/editor` | 畫房子的編輯器 |
-| `src/workshop` | 物件工作檯 |
+| `src/tuning` | 數值的草稿、版本、跟正式數值的差別，以及照規則試打的量測 |
+| `src/workshop` | 傢俱後台的畫面 |
 
 ## 架設 SOP
 
@@ -41,12 +43,13 @@ npm run build
 
 # furnicrazy-web (English)
 
-The web client of furnicrazy: drawing, controls, sound, lobby, a house editor, and a workshop for looking at single objects.
+The web client of furnicrazy: drawing, controls, sound, lobby, a house editor, and a back office for tuning the furniture.
 
 ## Project Report
 
-- `index.html` is the game, `editor.html` the house editor, `workshop.html` the workshop.
+- `index.html` is the game, `editor.html` the house editor, `workshop.html` the back office.
 - Computers use the keyboard, with keys of one's choice; phones use the left thumb to move and buttons on the right.
+- The back office shows a single piece of furniture and everything it can do, and lets its numbers be tuned, compared side by side, kept as versions, and tried out in a match. The list of numbers, their bounds and their effects come from `furnicrazy-core`; a new piece needs no change here.
 - All sounds are synthesised, there are no sound files. Only what is in sight can be heard.
 - Own furniture answers at once: the page runs the same rules as the server and is corrected by what the server says.
 - What cannot be seen is black, computed like in the rules, with a soft edge. Its width is `SHADE` in `src/render/sight_shade.ts`.
@@ -59,7 +62,8 @@ The web client of furnicrazy: drawing, controls, sound, lobby, a house editor, a
 | `src/audio` | Recipes for sounds, and playing them |
 | `src/ui` | First page, lobby, match, phone buttons, results, chat |
 | `src/editor` | House editor |
-| `src/workshop` | Workshop |
+| `src/tuning` | Draft and versions of the numbers, how they differ from the published ones, and measurements made with the rules |
+| `src/workshop` | The back office |
 
 ## Setup Guide
 

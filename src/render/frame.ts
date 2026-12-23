@@ -24,8 +24,8 @@ export interface Frame {
   feet: { x: number; y: number; z: number };
   /** The storey that is shown; the others are left out. */
   storey: number;
-  /** Whose sight darkens the picture, or null to show everything. */
-  sight: { eye: Eye; blockers: (Blocker & { stand: boolean; loose: boolean })[]; seenSolids: Map<string, boolean> } | null;
+  /** Whose sight darkens the picture, and how far it reaches; null to show everything. */
+  sight: { eye: Eye; range: number; blockers: (Blocker & { stand: boolean; loose: boolean })[]; seenSolids: Map<string, boolean> } | null;
   bodies: Drawn[];
   /** How far each sliding thing is open. */
   movers: Map<string, number>;

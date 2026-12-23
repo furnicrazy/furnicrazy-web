@@ -9,32 +9,25 @@ import {
   slide,
   step,
   stepToFacing,
+  toTicks,
   type Body,
   type Intent,
-  type Kind,
+  type Rules,
   type SceneFile,
   type World,
 } from 'furnicrazy-core';
-import { allObjects, demoHouse, DOOR_SECONDS, makeRules, objectRules, type Furniture } from 'furnicrazy-core/content';
-import {
-  BoxGeometry,
-  CircleGeometry,
-  DoubleSide,
-  EdgesGeometry,
-  Group,
-  LineBasicMaterial,
-  LineSegments,
-  Mesh,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  type BufferGeometry,
-} from 'three';
+import { allObjects, demoHouse, objectRules, SHARED, dialsOf, type Numbers } from 'furnicrazy-core/content';
+import { Group } from 'three';
 import type { Drawn } from '../render/frame.ts';
 import { characters, looks, mainColour } from '../render/looks.ts';
 import { Stage } from '../render/stage.ts';
+import { rulesFor } from '../tuning/measure.ts';
+import { clear, extentOf, marksFor, type Shown } from './marks.ts';
 
+/** Side of the floor in centimetres: room for the farthest sight. */
+const FLOOR = 2000;
 /** Middle of the floor, metres. */
-const MIDDLE = 6;
+const MIDDLE = FLOOR / 200;
 const HZ = 30;
 const storey = 'ground';
 const objects = Object.fromEntries(allObjects.map((o) => [o.rules.id, o]));
@@ -44,20 +37,13 @@ export type Move = 'walk' | 'jump' | 'attack' | 'skill' | 'hide' | 'hit' | 'fall
 export interface Options {
   look: Look;
   slow: boolean;
-  /** Shows what counts for collisions and how far attacks reach. */
-  reach: boolean;
+  /** What is drawn on the floor. */
+  marks: Shown;
   /** Puts other furniture beside it. */
   compare: boolean;
   /** Puts a decoy in front of it. */
   decoy: boolean;
   awake: boolean;
-}
-
-const rules = makeRules();
-for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
-// People follow no rules yet; here they only walk.
-for (const [id, { size }] of Object.entries(characters)) {
-  rules.kinds[id] ??= { ...rules.kinds.pouf!, id, ...size, speed: size.height < 1 ? 0.6 : 2.4, slots: {} } satisfies Kind;
 }
 
 /** An empty floor with nothing on it, or with one fixed object and the stairs that lead up to it. */
@@ -68,12 +54,12 @@ function floorFor(id: string): SceneFile {
     ...demoHouse,
     id: 'bench',
     name: 'bench',
-    size: [1200, 1200],
-    surfaces: [{ id: 'floor', storey, area: [0, 0, 1200, 1200], look: 'plank' }],
+    size: [FLOOR, FLOOR],
+    surfaces: [{ id: 'floor', storey, area: [0, 0, FLOOR, FLOOR], look: 'plank' }],
     walls: [],
-    objects: o ? [{ id: 'it', storey, object: id, at: [600, 600], turn: 0 }] : [],
+    objects: o ? [{ id: 'it', storey, object: id, at: [FLOOR / 2, FLOOR / 2], turn: 0 }] : [],
     stairs: o?.stand
-      ? [{ id: 'stairs', area: [560, 600 + o.size[1] / 2, 80, steps * 25], climb: 'north', from: 'floor', to: 'it.top', steps, look: 'steps' }]
+      ? [{ id: 'stairs', area: [FLOOR / 2 - 40, FLOOR / 2 + o.size[1] / 2, 80, steps * 25], climb: 'north', from: 'floor', to: 'it.top', steps, look: 'steps' }]
       : [],
     zones: [{ id: 'zone', surface: 'floor', area: [10, 10, 100, 100], max: 1 }],
     entrances: [],
@@ -104,17 +90,25 @@ export class Bench {
   private waiting = 0;
   private request = 0;
   private turn = { around: 0.6, up: 0.55 };
+  private markedFor: { rules: Rules | null; shown: Shown | null } = { rules: null, shown: null };
+  private marked = { x: MIDDLE, y: MIDDLE, z: 0, ux: 0, uy: 1 };
+  private rules: Rules;
+  private numbers: Numbers;
+  /** Told while an action runs: which one, and for how many seconds. */
+  onAction: (now: { slot: string; seconds: number } | null) => void = () => {};
 
-  constructor(canvas: HTMLCanvasElement, id: string, options: Options) {
+  constructor(canvas: HTMLCanvasElement, id: string, options: Options, numbers: Numbers) {
     this.id = id;
     this.options = options;
+    this.numbers = numbers;
+    this.rules = rulesFor(numbers);
     this.size = sizeOf(id);
     const scene = compileScene(sceneSchema.parse(floorFor(id)), objectRules);
     this.world = createWorld(scene, 1);
     this.stage = new Stage(canvas, scene, 6);
     this.stage.scene.add(this.marks);
     if (characters[id]) {
-      const kind = rules.kinds[id]!;
+      const kind = this.rules.kinds[id]!;
       this.me = makeBody(kind, 1, MIDDLE, MIDDLE, 0, 'floor', [0, 1], makeActor(kind));
     }
     this.set(options);
@@ -125,14 +119,35 @@ export class Bench {
     this.options = options;
     this.reset();
     this.world.bodies = this.me ? [this.me, ...this.company()] : [];
+    this.fit();
+  }
+
+  /** Goes on with other numbers at once, without starting over. */
+  tune(numbers: Numbers) {
+    this.numbers = numbers;
+    this.rules = rulesFor(numbers);
+    for (const body of this.world.bodies) {
+      const { mass, speed, turn, stepUp } = this.rules.kinds[body.kind]!;
+      Object.assign(body, { mass, speed, turn, stepUp });
+    }
+    this.fit();
+  }
+
+  /** Shows as much as the marks need. */
+  private fit() {
+    const { look, compare, marks } = this.options;
     const largest = Math.max(this.size.width, this.size.depth, this.size.height);
-    this.stage.shownRadius = options.look === 'game' ? 6 : options.compare ? 2.7 : Math.max(1.5, largest * 1.15);
+    const framed = this.rules.mode.framed;
+    const near = Math.max(compare ? 2.7 : 1.5, largest * 1.15, extentOf(this.rules, this.id, this.size, marks) * 1.08);
+    const shown = look === 'game' ? framed : near;
+    if (shown === this.stage.shownRadius) return;
+    this.stage.shownRadius = shown;
     this.stage.fit();
   }
 
   private company(): Body[] {
     const list: Body[] = [];
-    const add = (kind: string, id: number, x: number, y: number) => list.push(makeBody(rules.kinds[kind]!, id, x, y, 0, 'floor', [0, 1], null));
+    const add = (kind: string, id: number, x: number, y: number) => list.push(makeBody(this.rules.kinds[kind]!, id, x, y, 0, 'floor', [0, 1], null));
     if (this.options.decoy) add('pouf', 2, MIDDLE, MIDDLE + this.size.depth / 2 + 0.75);
     if (this.options.compare) {
       ['pouf', 'fridge']
@@ -148,7 +163,7 @@ export class Bench {
     this.stride = 0;
     this.world.debris = [];
     if (!this.me) return;
-    const kind = rules.kinds[this.id]!;
+    const kind = this.rules.kinds[this.id]!;
     Object.assign(this.me, makeBody(kind, 1, MIDDLE, MIDDLE, 0, 'floor', [0, 1], makeActor(kind)));
     this.me.actor!.hidden = !this.options.awake;
     if (!this.world.bodies.includes(this.me)) this.world.bodies.unshift(this.me);
@@ -172,7 +187,7 @@ export class Bench {
     if (move === 'jump' || move === 'attack' || move === 'skill' || move === 'hide') this.press = move;
     if (move === 'break') this.world.damage.push({ to: me.id, by: me.id, amount: Number.MAX_SAFE_INTEGER, cause: 'beaten' });
     if (move !== 'fall') return;
-    const height = rules.kinds[this.id]!.fall.safe + 0.4;
+    const height = this.rules.kinds[this.id]!.fall.safe + 0.4;
     me.z = height;
     const place = { fromX: MIDDLE, fromY: MIDDLE, fromZ: height, toX: MIDDLE, toY: MIDDLE, toZ: 0 };
     me.fall = { ...place, ticks: 0, total: Math.ceil(Math.sqrt((2 * height) / 9.8) * HZ), support: 'floor' };
@@ -187,8 +202,9 @@ export class Bench {
         this.set(this.options);
         return still;
       }
-      const speed = Math.min(1, 0.95 / this.me.speed);
-      return { mx: Math.cos(t * 1.6) * speed, my: Math.sin(t * 1.6) * speed };
+      // In a circle, at the speed it really has; the faster, the quicker it turns, so that it stays on the floor.
+      const around = t * Math.max(1.6, this.me.speed / 1.6);
+      return { mx: Math.cos(around), my: Math.sin(around) };
     }
     if (this.press) {
       const { press } = this;
@@ -201,13 +217,17 @@ export class Bench {
 
   private tick() {
     this.before = new Map(this.world.bodies.map(({ id, x, y, z }) => [id, { x, y, z }]));
-    step(this.world, rules, new Map(this.me ? [[1, this.intent()]] : []));
+    step(this.world, this.rules, new Map(this.me ? [[1, this.intent()]] : []));
     const was = this.before.get(1);
     if (this.me && was && !this.me.actor!.hidden) this.stride += Math.hypot(this.me.x - was.x, this.me.y - was.y);
     if (!this.sliding) return;
     const mover = this.world.movers[0]!;
-    slide(this.world, mover, this.sliding / (DOOR_SECONDS * HZ));
+    slide(this.world, mover, this.sliding / (this.doorSeconds() * HZ));
     if (mover.open === 0 || mover.open === 1) this.sliding = 0;
+  }
+
+  private doorSeconds() {
+    return dialsOf(SHARED, this.numbers).find((d) => d.key === 'doorSeconds')!.value;
   }
 
   private paint = (now: number) => {
@@ -228,16 +248,18 @@ export class Bench {
     const feet = own && this.options.look !== 'game' ? { x: own.x, y: own.y, z: 0 } : { x: MIDDLE, y: MIDDLE, z: 0 };
     this.aim(feet);
     this.mark();
+    this.tellAction(this.waiting * HZ);
     this.stage.draw({ feet, storey: 0, sight: null, bodies, movers: new Map(this.world.movers.map((m) => [m.id, m.open])) });
     this.request = requestAnimationFrame(this.paint);
   };
 
   private drawn(body: Body, part: number): Drawn {
     const was = this.before.get(body.id) ?? body;
-    const seen = describe(this.world, rules, body);
+    const seen = describe(this.world, this.rules, body);
     const [ux, uy] = stepToFacing(facingToStep(body.ux, body.uy));
     const action = seen.alive?.action;
     const at = action ? action.phase + action.progress : 0;
+    const motion = action?.id.split('.').at(-1);
     return {
       key: String(body.id),
       look: body.kind,
@@ -252,7 +274,10 @@ export class Bench {
         since: seen.alive.since,
         moving: seen.alive.moving,
         stride: body === this.me ? this.stride : 0,
-        action: action && (action.id === 'hide' ? { motion: 'hide', at: at * 2 } : { motion: action.id.split('.').at(-1)!, at }),
+        action:
+          motion === undefined
+            ? undefined
+            : { motion, at: motion === 'hide' ? at * 2 : at, ...(motion === 'jump' && { amp: this.rules.kinds[body.kind]!.hop }) },
       },
     };
   }
@@ -269,8 +294,10 @@ export class Bench {
     }
     const { width, depth, height } = this.size;
     const { around, up } = this.turn;
-    const far = 2.4 + Math.max(width, depth, height) * 1.75 + (this.options.compare ? 1.4 : 0);
-    const middle = height / 2 + 0.1;
+    // Room for a jump, however high it goes.
+    const hop = this.rules.kinds[this.id]?.hop ?? 0;
+    const far = 2.4 + Math.max(width, depth, height) * 1.75 + (this.options.compare ? 1.4 : 0) + hop * 1.6;
+    const middle = (height + hop) / 2 + 0.1;
     const flat = Math.cos(up) * far;
     this.stage.freeCamera = {
       from: [feet.x + Math.sin(around) * flat, middle + Math.sin(up) * far, feet.y + Math.cos(around) * flat],
@@ -279,36 +306,26 @@ export class Bench {
     };
   }
 
+  /** The marks stay where an action began: that is where its reach counts from. */
   private mark() {
-    this.marks.clear();
-    if (!this.options.reach) return;
-    const { width, depth, height } = this.size;
-    const box = new LineSegments(new EdgesGeometry(new BoxGeometry(width, height, depth)), BLUE);
-    box.position.set(this.me?.x ?? MIDDLE, (this.me?.z ?? 0) + height / 2, this.me?.y ?? MIDDLE);
-    if (this.me) box.rotation.y = Math.atan2(this.me.ux, this.me.uy);
-    this.marks.add(box);
-    const which = this.doing?.move === 'skill' ? 'skill' : 'attack';
-    for (const phase of (characters[this.id] as Partial<Furniture>)?.[which]?.phases ?? []) {
-      for (const ref of phase.each ?? []) {
-        const area = (ref.with as { area?: Area } | undefined)?.area;
-        if (area) this.markArea(area, (phase.dash ?? 0) * phase.seconds);
-      }
+    const { me } = this;
+    const running = me?.actor?.action;
+    const place = { x: me?.x ?? MIDDLE, y: me?.y ?? MIDDLE, z: me?.z ?? 0, ux: me?.ux ?? 0, uy: me?.uy ?? 1 };
+    if (!running || running.id === 'hide') this.marked = place;
+    if (this.markedFor.rules !== this.rules || this.markedFor.shown !== this.options.marks) {
+      this.markedFor = { rules: this.rules, shown: this.options.marks };
+      clear(this.marks);
+      this.marks.add(marksFor(this.rules, this.id, this.size, this.options.marks));
     }
+    this.marks.position.set(this.marked.x, this.marked.z, this.marked.y);
+    this.marks.rotation.y = Math.atan2(this.marked.ux, this.marked.uy);
   }
 
-  private markArea(area: Area, run: number) {
-    let shape: BufferGeometry;
-    let ahead = 0;
-    if (area.kind === 'around') {
-      shape = new PlaneGeometry(this.size.width + area.grow * 2, this.size.depth + area.grow * 2 + run);
-      ahead = run / 2;
-    } else {
-      const half = area.kind === 'cone' ? Math.acos(area.cosine) : area.to;
-      shape = new CircleGeometry(area.kind === 'cone' ? area.range : area.length, 32, -Math.PI / 2 - half, half * 2);
-    }
-    const mesh = new Mesh(shape.rotateX(-Math.PI / 2), RED);
-    mesh.position.set(MIDDLE, 0.02, MIDDLE + ahead);
-    this.marks.add(mesh);
+  private tellAction(part: number) {
+    const running = this.me?.actor?.action;
+    if (!running) return this.onAction(null);
+    const before = this.rules.actions[running.id]!.phases.slice(0, running.phase).reduce((sum, p) => sum + toTicks(this.world, p.seconds), 0);
+    this.onAction({ slot: running.id.split('.').at(-1)!, seconds: (before + running.ticks + part) / HZ });
   }
 
   dispose() {
@@ -316,7 +333,3 @@ export class Bench {
     this.stage.dispose();
   }
 }
-
-type Area = { kind: 'cone'; range: number; cosine: number } | { kind: 'around'; grow: number } | { kind: 'sweep'; length: number; to: number };
-const BLUE = new LineBasicMaterial({ color: '#2f6bff' });
-const RED = new MeshBasicMaterial({ color: '#ff5a4d', transparent: true, opacity: 0.35, depthWrite: false, side: DoubleSide });

@@ -33,8 +33,8 @@ for (const character of [...allFurniture, ...allNpcs]) {
   for (const [name, motion] of Object.entries(character.model.motions ?? {})) {
     motions[name] = character.clips?.[motion.clip] ? { ...motion, clip: `${character.id}/${motion.clip}` } : motion;
   }
-  const { jump } = character as Partial<Furniture>;
-  if (jump) motions.jump = { clip: 'jump', amp: jump.height };
+  // How high it goes is up to the rules.
+  if ((character as Partial<Furniture>).jump) motions.jump = { clip: 'jump' };
   looks[character.id] = { model: character.model, motions, size: character.size };
 }
 for (const [name, model] of Object.entries({ eyes, stars, shards })) looks[name] = { model, motions: {}, size: NO_SIZE };

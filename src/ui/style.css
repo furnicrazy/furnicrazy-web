@@ -519,17 +519,17 @@ kbd {
 .choice .note {
   margin-top: 6px;
 }
-.own-house {
+.own-file {
   display: grid;
   gap: 8px;
   justify-items: start;
 }
-.own-house .problem {
+.own-file .problem {
   width: 100%;
   overflow-wrap: anywhere;
   font-size: 0.92rem;
 }
-.own-house li {
+.own-file li {
   padding: 0;
   border: 0;
   display: list-item;
@@ -648,4 +648,75 @@ details .settings {
 .links {
   display: flex;
   gap: 18px;
+}
+
+.how-to {
+  display: grid;
+  gap: 10px;
+}
+.how-to ol,
+.how-to ul {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+.how-to li {
+  display: list-item;
+  margin-left: 1.3em;
+  padding: 0;
+  border: 0;
+}
+.how-to ol li {
+  list-style: decimal;
+}
+.how-to ul li {
+  list-style: disc;
+  color: var(--soft-ink);
+}
+.keys-line {
+  line-height: 2;
+}
+.left {
+  display: flex;
+  gap: 12px;
+}
+.left time {
+  font-variant-numeric: tabular-nums;
+}
+.left.hurry {
+  background: var(--sofa);
+  color: #fff;
+}
+.turn-hint {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: min(280px, 84%);
+  display: grid;
+  gap: 12px;
+  text-align: center;
+}
+
+.trying {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  translate: -50%;
+  padding: 3px 14px;
+  border-radius: 12px;
+  background: var(--lamp);
+}
+
+.how-to kbd {
+  display: inline-block;
+  min-width: 1.9em;
+  padding: 0 6px;
+  border: 1.5px solid var(--line);
+  border-radius: 7px;
+  background: var(--field);
+  font: inherit;
+  line-height: 1.5;
+  text-align: center;
 }

@@ -1,12 +1,15 @@
 import { computed, signal } from '@preact/signals';
 import { drawnHouse } from '../editor/drawn_house.ts';
-import { OWN_HOUSE, usualSettings, type SettingValue } from 'furnicrazy-core/content';
+import { allowedValue, OWN, readyFurniture, usualSettings, type SettingValue } from 'furnicrazy-core/content';
 import { speaker } from '../audio/speaker.ts';
 import type { Farewell, LobbyPlayer, ServerMessage } from 'furnicrazy-core/protocol';
 import { Connection, type State } from '../net/connection.ts';
 import { loadBindings, rebind, saveBindings, usualBindings, type Action } from '../play/keys.ts';
 import { MatchClient } from '../play/match_client.ts';
+import { hasPlayed } from './newcomer.ts';
 import { Practice } from '../play/practice.ts';
+import { draft } from '../tuning/draft.ts';
+import { published, readNewest } from '../tuning/published.ts';
 
 type Over = Extract<ServerMessage, { t: 'over' }>;
 export interface Line {
@@ -23,8 +26,8 @@ export const you = signal(0);
 export const phase = signal<'lobby' | 'match' | 'results'>('lobby');
 export const players = signal<LobbyPlayer[]>([]);
 export const settings = signal<Record<string, SettingValue>>({});
-/** Name of the house the host has brought, if any. */
-export const ownHouse = signal<string | null>(null);
+/** Names of the house and of the tuned numbers that the host has brought, if any. */
+export const brought = signal<{ house: string | null; numbers: string | null }>({ house: null, numbers: null });
 /** What practice is played with. */
 export const practiceSettings = signal(usualSettings());
 export const isTouch = signal(matchMedia('(pointer: coarse)').matches);
@@ -47,6 +50,8 @@ export const screen = computed(() => {
   return 'entry';
 });
 
+void readNewest();
+
 let link: Connection | null = null;
 let lineId = 0;
 const say = (line: Omit<Line, 'id'>) => (lines.value = [...lines.value, { ...line, id: ++lineId }].slice(-60));
@@ -63,7 +68,7 @@ function receive(message: ServerMessage) {
       phase.value = message.phase;
       players.value = message.players;
       settings.value = message.settings;
-      ownHouse.value = message.ownHouse;
+      brought.value = { house: message.ownHouse, numbers: message.ownNumbers };
       pick.value = message.pick;
       if (message.phase !== 'match') match.value = null;
       if (message.phase === 'lobby') over.value = null;
@@ -82,6 +87,7 @@ function receive(message: ServerMessage) {
       say({ from: '', text: `${nameOf(message.player)}被打壞了，剩下 ${message.left} 個`, kind: 'news' });
       return;
     case 'over':
+      hasPlayed();
       over.value = message.places;
       speaker.play(message.places.some((p) => p.place === 1 && p.player === you.value) ? 'win' : 'over');
       match.value = null;
@@ -102,14 +108,31 @@ export function enter(name: string, code?: string) {
     message: receive,
     state: (s) => (connection.value = s),
     closed(why) {
-      leave();
+      reset();
       farewell.value = why;
     },
   });
 }
 
+/** The draft of the back office is being tried out; afterwards it goes back there. */
+export const trying = signal(false);
+const TRY = /^#\/try\/(\w+)(?:\/(\w+))?$/;
+/** Starts at once if the address asks for it. */
+export function tryIfAsked() {
+  const [, kind, mode] = TRY.exec(location.hash) ?? [];
+  if (!kind || !readyFurniture().includes(kind)) return;
+  trying.value = true;
+  pick.value = kind;
+  practiceSettings.value = { ...usualSettings(), numbers: OWN, ...(mode && allowedValue('mode', mode) && { mode }) };
+  practise();
+}
+
 export function leave() {
-  link?.close();
+  if (trying.value) return location.assign(`workshop.html#${pick.value}`);
+  link?.leave();
+  reset();
+}
+function reset() {
   link = null;
   practice.value = null;
   match.value = null;
@@ -125,7 +148,8 @@ export function practise() {
   lines.value = [];
   left.value = null;
   you.value = 0;
-  const own = practiceSettings.value.house === OWN_HOUSE ? drawnHouse.value : null;
+  const { house, numbers } = practiceSettings.value;
+  over.value = null;
   let client: MatchClient | null = null;
   const local: Practice = new Practice(
     pick.value,
@@ -135,7 +159,7 @@ export function practise() {
       else receive(message);
     },
     practiceSettings.value,
-    own,
+    { house: house === OWN ? drawnHouse.value : null, numbers: numbers === OWN ? draft.value : published.value },
   );
   focus.value = 'match';
   practice.value = local;
@@ -149,7 +173,7 @@ export const tell = {
     if (room.value) link?.send({ t: 'setting', id, value });
     else practiceSettings.value = { ...practiceSettings.value, [id]: value };
   },
-  house: (text: string) => link!.bringHouse(text),
+  bring: (what: 'house' | 'numbers', text: string) => link!.bring(what, text),
   start: () => link?.send({ t: 'start' }),
   lobby: () => link?.send({ t: 'lobby' }),
   chat: (text: string) => link?.send({ t: 'chat', text }),

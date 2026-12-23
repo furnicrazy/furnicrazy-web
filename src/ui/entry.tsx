@@ -4,6 +4,7 @@ import { ROOM_CODE } from 'furnicrazy-core/protocol';
 import { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
 import { Practice } from '../play/practice.ts';
+import { HowTo } from './how_to.tsx';
 import { SettingsForm } from './settings_form.tsx';
 import { connection, enter, farewell, pick, practiceSettings, practise } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
@@ -90,6 +91,7 @@ export function Entry() {
                 自己練習
               </button>
             </div>
+            <HowTo />
             <FurniturePicker chosen={pick.value} />
             <details>
               <summary>練習時的玩法和房子</summary>
@@ -99,7 +101,7 @@ export function Entry() {
         )}
         <p class="links">
           <a href="editor.html">畫自己的房子</a>
-          <a href="workshop.html">物件工作檯</a>
+          <a href="workshop.html">傢俱後台</a>
         </p>
       </form>
     </main>

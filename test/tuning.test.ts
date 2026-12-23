@@ -1,0 +1,216 @@
+import { createWorld, makeActor, makeBody, compileScene, sceneSchema, step, type Rules, type World } from 'furnicrazy-core';
+import { demoHouse, dialsOf, objectRules, onlyChanges, readTuning, type Numbers } from 'furnicrazy-core/content';
+import type { ServerMessage } from 'furnicrazy-core/protocol';
+import { describe, expect, it } from 'vitest';
+import { differences, rebase, release, restore, toFile, turnTo } from '../src/tuning/change.ts';
+import { measure, rulesFor, secondsToBreak } from '../src/tuning/measure.ts';
+import { odditiesOf, usesToBreak } from '../src/tuning/oddities.ts';
+import { Practice } from '../src/play/practice.ts';
+import { hitsOf, outlineOf } from '../src/workshop/marks.ts';
+
+const empty = compileScene(
+  sceneSchema.parse({
+    ...demoHouse,
+    size: [2000, 2000],
+    surfaces: [{ id: 'floor', storey: 'ground', area: [0, 0, 2000, 2000], look: 'plank' }],
+    walls: [],
+    objects: [],
+    stairs: [],
+    zones: [{ id: 'zone', surface: 'floor', area: [10, 10, 100, 100], max: 1 }],
+    entrances: [],
+  }),
+  objectRules,
+);
+/** Whether an attack does anything to a pouf that stands `z` metres in front and `x` to the side; null if there is no room for it. */
+function touches(rules: Rules, id: string, x: number, z: number): boolean | null {
+  const [kind, pouf] = [rules.kinds[id]!, rules.kinds.pouf!];
+  if (Math.abs(x) < (kind.width + pouf.width) / 2 && Math.abs(z) < (kind.depth + pouf.depth) / 2) return null;
+  const world = createWorld(empty, 1);
+  // Front is down the plan, so to the right on screen is to the left of the furniture.
+  const me = makeBody(kind, 1, 10, 10, 0, 'floor', [0, 1], makeActor(kind));
+  const target = makeBody({ ...pouf, mass: 1e9 }, 2, 10 + x, 10 + z, 0, 'floor', [0, 1], makeActor({ ...pouf, hp: 1e9 }));
+  world.bodies = [me, target];
+  step(world, rules, new Map([[1, { mx: 0, my: 0, press: 'attack' }]]));
+  while (me.actor!.action) step(world, rules, new Map());
+  return target.hitTick > 0;
+}
+
+describe('turning a number', () => {
+  it('counts as a change only while it is not where it was', () => {
+    const turned = turnTo({}, {}, 'vacuum', 'speed', 3);
+    expect(turned).toEqual({ vacuum: { speed: 3 } });
+    expect(turnTo(turned, {}, 'vacuum', 'speed', 2.6)).toEqual({});
+  });
+
+  it('goes back to what is published, which may be a value of its own', () => {
+    const published = { vacuum: { speed: 3 } };
+    const turned = turnTo(published, published, 'vacuum', 'speed', 4);
+    expect(turned).toEqual({ vacuum: { speed: 4 } });
+    expect(restore(turned, published, 'vacuum', 'speed')).toEqual(published);
+    expect(release(turned, 'vacuum', 'speed')).toEqual({});
+    // The usual value is a change here.
+    expect(turnTo(published, published, 'vacuum', 'speed', 2.6)).toEqual({ vacuum: { speed: 2.6 } });
+  });
+
+  it('is kept exactly as entered when the shared number has moved meanwhile', () => {
+    const shared = turnTo({}, {}, 'shared', 'speed', 3);
+    const own = turnTo(shared, {}, 'vacuum', 'speed', 2.6);
+    expect(own).toEqual({ shared: { speed: 3 }, vacuum: { speed: 2.6 } });
+    expect(dialsOf('vacuum', own).find((d) => d.key === 'speed')).toMatchObject({ value: 2.6, follows: false });
+    expect(dialsOf('sofa', own).find((d) => d.key === 'speed')).toMatchObject({ value: 3, follows: true });
+  });
+
+  it('leaves what it was given alone', () => {
+    const before = Object.freeze({ sofa: Object.freeze({ hp: 80 }) }) as Numbers;
+    expect(turnTo(before, {}, 'sofa', 'speed', 2)).toEqual({ sofa: { hp: 80, speed: 2 } });
+    expect(before).toEqual({ sofa: { hp: 80 } });
+  });
+});
+
+describe('differences', () => {
+  it('list what was changed, but not what only follows', () => {
+    const list = differences({ sofa: { hp: 80 } }, { shared: { speed: 3 }, sofa: { speed: 2 } });
+    expect(list.map((d) => [d.owner, d.dial.key, d.from, d.to, d.follows])).toEqual([
+      ['shared', 'speed', 2.6, 3, false],
+      ['sofa', 'hp', 80, 100, true],
+      ['sofa', 'speed', 2.6, 2, false],
+    ]);
+  });
+});
+
+describe('newer published numbers', () => {
+  it('are taken over by an older draft, except where it was changed', () => {
+    const basedOn = { sofa: { speed: 2, hp: 80 } };
+    const draft = { sofa: { speed: 2.2, hp: 80 }, pouf: { hp: 60 } };
+    const published = { sofa: { speed: 2, hp: 90 }, fridge: { hp: 150 } };
+    expect(rebase(draft, basedOn, published)).toEqual({
+      numbers: { sofa: { speed: 2.2, hp: 90 }, pouf: { hp: 60 }, fridge: { hp: 150 } },
+      clashes: [],
+    });
+  });
+
+  it('are pointed out where both sides changed the same number, and the draft wins', () => {
+    const { numbers, clashes } = rebase({ sofa: { hp: 120 } }, { sofa: { hp: 100 } }, { sofa: { hp: 70 } });
+    expect(numbers).toEqual({ sofa: { hp: 120 } });
+    expect(clashes).toEqual([{ owner: 'sofa', key: 'hp' }]);
+  });
+
+  it('that take a number away do so in the draft as well', () => {
+    expect(rebase({ sofa: { hp: 80 } }, { sofa: { hp: 80 } }, {}).numbers).toEqual({});
+  });
+});
+
+describe('the file', () => {
+  it('is always in the same order and is accepted by the game', () => {
+    const a = toFile('x', { sofa: { speed: 2, hp: 80 }, shared: { sight: 5 } });
+    expect(a).toBe(toFile('x', { shared: { sight: 5 }, sofa: { hp: 80, speed: 2 } }));
+    const { tuning, issues } = readTuning(a);
+    expect(issues).toEqual([]);
+    expect(onlyChanges(tuning!.numbers)).toEqual({ shared: { sight: 5 }, sofa: { hp: 80, speed: 2 } });
+  });
+});
+
+describe('measuring', () => {
+  const usual = rulesFor({});
+  it('agrees with the numbers where those can be read off directly', () => {
+    const { attack } = measure(usual, 'fridge');
+    expect(attack!.damage).toBe(20);
+    // 0.5 wind-up, 0.25 swing, 0.45 recovery.
+    expect(attack!.lasts).toBeCloseTo(1.2, 1);
+    expect(attack!.again - attack!.lasts).toBeCloseTo(1.5, 1);
+    expect(attack!.startsAfter).toBeGreaterThan(0.5);
+  });
+
+  it('follows the numbers', () => {
+    const before = measure(usual, 'sofa');
+    const after = measure(rulesFor({ sofa: { speed: 1.3, 'attack.active.dash': 1, 'attack.hit.damage': 5 } }), 'sofa');
+    expect(after.walk).toBeCloseTo(before.walk * 2, 0);
+    expect(after.attack!.damage).toBe(5);
+    // The dash is 1.1 metres shorter; movement goes in steps of a tick.
+    expect(before.attack!.reach - after.attack!.reach).toBeGreaterThan(1);
+    expect(before.attack!.reach - after.attack!.reach).toBeLessThan(1.25);
+  });
+
+  it('knows what never hurts, and who is not broken within a minute', () => {
+    expect(measure(usual, 'pouf').skill).toMatchObject({ damage: 0, startsAfter: null, reach: 0 });
+    expect(measure(usual, 'sofa').skill).toBeNull();
+    const weak = rulesFor({ sofa: { 'attack.hit.damage': 1 } });
+    expect(secondsToBreak(weak, 'sofa', 'pouf', 2)).toBeNull();
+    const seconds = secondsToBreak(usual, 'sofa', 'pouf', 2)!;
+    // Five hits, one every three seconds or so.
+    expect(seconds).toBeGreaterThan(11);
+    expect(seconds).toBeLessThan(14);
+  });
+});
+
+describe('hints about odd numbers', () => {
+  const hints = (numbers: Numbers, owner = 'sofa') =>
+    odditiesOf(dialsOf(owner, numbers), measure(rulesFor(numbers), owner), 6, 100).map((o) => [o.keys[0], o.text.slice(0, 6)]);
+  it('are silent about the usual numbers', () => {
+    for (const owner of ['vacuum', 'sofa', 'fridge', 'pouf']) expect(hints({}, owner), owner).toEqual([]);
+  });
+  it('point at the number that causes it', () => {
+    expect(hints({ sofa: { 'attack.windup.seconds': 0.1 } })).toEqual([['attack.windup.seconds', '預備不到 0']]);
+    expect(hints({ sofa: { 'attack.hit.damage': 150 } })).toEqual([['attack.hit.damage', '用一次就能打']]);
+    expect(hints({ sofa: { sight: 2 } }).map(([key]) => key)).toEqual(['sight']);
+    expect(hints({ sofa: { sight: 8 } }).map(([key]) => key)).toEqual(['sight']);
+    expect(hints({ sofa: { 'attack.cooldown': 0 } }).map(([key]) => key)).toEqual(['attack.cooldown']);
+    expect(hints({ sofa: { safeFall: 0.5 } }).map(([key]) => key)).toEqual(['safeFall']);
+  });
+  it('tell how much damage would save a hit', () => {
+    expect(usesToBreak(20, 100)).toEqual({ uses: 5, fewerFrom: 25 });
+    expect(usesToBreak(100, 100)).toEqual({ uses: 1, fewerFrom: null });
+    expect(usesToBreak(0, 100)).toBeNull();
+  });
+});
+
+describe('what is drawn on the floor', () => {
+  const rules = rulesFor({});
+  /** Whether a point in front (z) and to the side (x) lies in the outline. */
+  const inside = (points: [number, number][], x: number, z: number) => {
+    let within = false;
+    points.forEach(([ax, az], i) => {
+      const [bx, bz] = points[(i + 1) % points.length]!;
+      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) within = !within;
+    });
+    return within;
+  };
+  it('is where an attack hits, for every furniture', () => {
+    for (const id of ['vacuum', 'sofa', 'fridge', 'pouf']) {
+      const size = rules.kinds[id]!;
+      // What only draws things in is drawn as well, but in another colour.
+      const hurting = hitsOf(rules, id, 'attack').filter(({ hit }) => hit.damage > 0);
+      const areas = hurting.map(({ hit, ahead }) => outlineOf(hit.area, size, ahead));
+      let compared = 0;
+      for (let x = -3; x <= 3; x += 0.5) {
+        for (let z = -1; z <= 4; z += 0.5) {
+          const hit = touches(rules, id, x, z);
+          if (hit === null) continue;
+          compared++;
+          // A target that is hit reaches into the area: some point of it lies inside, give or take its own half width.
+          const near = areas.some((points) =>
+            [-0.35, -0.17, 0, 0.17, 0.35].some((dx) => [-0.35, -0.17, 0, 0.17, 0.35].some((dz) => inside(points, x + dx, z + dz))),
+          );
+          if (hit) expect(near, `${id} hits at ${x}, ${z} but nothing is drawn there`).toBe(true);
+          if (areas.some((points) => inside(points, x, z)) && Math.abs(x) < 0.2 && z > 0) expect(hit, `${id} should hit at ${x}, ${z}`).toBe(true);
+        }
+      }
+      expect(compared, id).toBeGreaterThan(50);
+    }
+  });
+});
+
+describe('practice', () => {
+  it('ends with results when only one is left', () => {
+    const heard: ServerMessage[] = [];
+    const practice = new Practice('sofa', (m) => heard.push(m), { numbers: 'own' }, { numbers: { sofa: { speed: 1 } } });
+    const { world, me } = practice as unknown as { world: World; me: number };
+    expect(heard[0]).toMatchObject({ t: 'start', numbers: { sofa: { speed: 1 } } });
+    for (const b of world.bodies) if (b.actor && b.id !== me) world.damage.push({ to: b.id, by: me, amount: 1e6, cause: 'test' });
+    for (let i = 0; i < 100; i++) practice.tick();
+    const over = heard.filter((m) => m.t === 'over');
+    expect(over).toHaveLength(1);
+    expect(over[0]!.places[0]).toMatchObject({ player: 0, name: '你', kind: 'sofa', place: 1 });
+    expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.name.startsWith('對手'))).toBe(true);
+  });
+});

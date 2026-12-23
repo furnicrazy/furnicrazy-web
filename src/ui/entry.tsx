@@ -4,7 +4,8 @@ import { ROOM_CODE } from 'furnicrazy-core/protocol';
 import { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
 import { Practice } from '../play/practice.ts';
-import { connection, enter, farewell, pick, practise } from './store.ts';
+import { SettingsForm } from './settings_form.tsx';
+import { connection, enter, farewell, pick, practiceSettings, practise } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
 
 const REASONS: Record<Farewell | 'unreachable', string> = {
@@ -34,7 +35,7 @@ function Diorama() {
       const t = (performance.now() - began) / 9000;
       return { mx: Math.cos(t) * 0.09, my: Math.sin(t * 1.3) * 0.06 };
     };
-    const player = new Player(canvas.current!, client!, { intent: drift, beforeTick: () => house.tick(), afterTick() {} });
+    const player = new Player(canvas.current!, client!, { intent: drift, beforeTick: () => house.tick(), afterTick() {} }, false);
     return () => player.dispose();
   }, []);
   return <canvas ref={canvas} class="stage" aria-hidden="true" />;
@@ -90,9 +91,16 @@ export function Entry() {
               </button>
             </div>
             <FurniturePicker chosen={pick.value} />
+            <details>
+              <summary>練習時的玩法和房子</summary>
+              <SettingsForm values={practiceSettings.value} />
+            </details>
           </>
         )}
-        <a href="workshop.html">物件工作檯</a>
+        <p class="links">
+          <a href="editor.html">畫自己的房子</a>
+          <a href="workshop.html">物件工作檯</a>
+        </p>
       </form>
     </main>
   );

@@ -88,28 +88,42 @@ const FLOORS: Record<string, (b: MeshBuilder, area: Rect, height: number) => voi
 
 const areaOf = (s: Solid): Rect => [s.x - s.hx, s.y - s.hy, s.x + s.hx, s.y + s.hy];
 
-/** The whole house except what slides, as one mesh. `slots` tells which brightness each fixed object uses. */
-export function houseMesh(scene: Scene): { geometry: BufferGeometry; slots: Map<string, number> } {
-  const b = new MeshBuilder();
+/** Which brightness each fixed or sliding object uses. */
+export function brightnessSlots(scene: Scene): Map<string, number> {
   const slots = new Map<string, number>();
+  for (const s of scene.solids) if (objectOf[scene.looks[s.id]!]) slots.set(s.id, slots.size + 1);
+  return slots;
+}
+
+/** One storey of the house except what slides, as one mesh. */
+export function houseMesh(scene: Scene, storey: number, slots: Map<string, number>): BufferGeometry {
+  const b = new MeshBuilder();
+  const floor = scene.storeys[storey]!;
   const floors = new Set<string>();
   for (const s of scene.surfaces) {
     if (s.id.endsWith('.top')) continue;
     floors.add(s.id);
+    if (Math.abs(s.top - floor) > 0.01) continue;
     (FLOORS[s.look] ?? FLOORS.plank!)(b, s.area, s.top);
   }
   for (const solid of scene.solids) {
     if (floors.has(solid.id) || scene.movers.some((m) => m.id === solid.id)) continue;
     const look = scene.looks[solid.id]!;
+    // A stair is also seen from the storey it leads up to.
+    const leadsHere = look === 'steps' && solid.storey === storey - 1 && leadsUp(scene, solid);
+    if (solid.storey !== storey && !leadsHere) continue;
     if (look === 'steps') step(b, solid);
     else if (look === 'plaster' || look === 'house_door') b.block(areaOf(solid), solid.bottom, solid.top, look, Lit.Wall, Lit.Wall, 0);
-    else {
-      slots.set(solid.id, slots.size + 1);
-      fixedObject(b, solid, look, slots.size);
-    }
+    else fixedObject(b, solid, look, slots.get(solid.id)!);
   }
-  for (const m of scene.movers) slots.set(m.id, slots.size + 1);
-  return { geometry: b.build(), slots };
+  return b.build();
+}
+
+/** Whether the stair this step belongs to reaches the next storey. */
+function leadsUp(scene: Scene, step: Solid) {
+  const stair = step.id.slice(0, step.id.lastIndexOf('.') + 1);
+  const next = scene.storeys[step.storey + 1]!;
+  return scene.solids.some((s) => s.id.startsWith(stair) && Math.abs(s.top - next) < 0.01);
 }
 
 function step(b: MeshBuilder, solid: Solid) {

@@ -1,8 +1,20 @@
 import type { Scene as House } from 'furnicrazy-core';
-import { Color, DirectionalLight, HemisphereLight, MathUtils, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import {
+  Color,
+  DirectionalLight,
+  Group,
+  HemisphereLight,
+  MathUtils,
+  Mesh,
+  MeshLambertMaterial,
+  PCFShadowMap,
+  PerspectiveCamera,
+  Scene,
+  WebGLRenderer,
+} from 'three';
 import type { Frame } from './frame.ts';
 import { FurnitureBatch } from './furniture_batch.ts';
-import { houseMesh, slidingDoorMesh } from './house_mesh.ts';
+import { brightnessSlots, houseMesh, slidingDoorMesh } from './house_mesh.ts';
 import { SightShade } from './sight_shade.ts';
 
 /** Height of the camera above the feet of the player's own furniture, metres. */
@@ -28,6 +40,10 @@ export class Stage {
   private readonly furniture = new FurnitureBatch();
   private readonly shade: SightShade;
   private readonly doors = new Map<string, { mesh: Mesh; homeX: number; homeY: number; travelX: number; travelY: number }>();
+  /** Everything fixed, one group per storey. */
+  private readonly storeys: Group[];
+  private readonly floors: number[];
+  private shown = -1;
   private readonly observer: ResizeObserver;
   private height = Number.NaN;
   private drawnAt = 0;
@@ -42,21 +58,25 @@ export class Stage {
     this.renderer.shadowMap.needsUpdate = true;
     this.scene.background = new Color('#000000');
 
-    const { geometry, slots } = houseMesh(house);
+    const slots = brightnessSlots(house);
+    this.floors = house.storeys;
     const material = new MeshLambertMaterial({ vertexColors: true });
     this.shade = new SightShade(sightRadius, slots);
     this.shade.apply(material);
-    const walls = new Mesh(geometry, material);
-    walls.castShadow = walls.receiveShadow = true;
-    this.scene.add(walls, ...this.furniture.parts);
+    this.storeys = house.storeys.map((_, storey) => {
+      const walls = new Mesh(houseMesh(house, storey, slots), material);
+      walls.castShadow = walls.receiveShadow = true;
+      return new Group().add(walls);
+    });
     for (const mover of house.movers) {
       const panel = house.solids.find((s) => s.id === mover.id)!;
       const mesh = new Mesh(slidingDoorMesh(panel, slots.get(mover.id)!), material);
       mesh.castShadow = true;
       mesh.position.set(mover.homeX, panel.bottom, mover.homeY);
       this.doors.set(mover.id, { mesh, ...mover });
-      this.scene.add(mesh);
+      this.storeys[panel.storey]!.add(mesh);
     }
+    this.scene.add(...this.storeys, ...this.furniture.parts);
     this.addLights(house);
     this.observer = new ResizeObserver(() => this.fit());
     this.observer.observe(canvas);
@@ -72,7 +92,7 @@ export class Stage {
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.normalBias = 0.04;
-    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 40 });
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 50 });
     this.scene.add(new HemisphereLight('#ffffff', '#e8cfae', 2.3), sun, sun.target);
   }
 
@@ -94,11 +114,19 @@ export class Stage {
     const now = performance.now();
     const seconds = Math.min(0.1, (now - this.drawnAt) / 1000);
     this.drawnAt = now;
+    this.showStorey(frame.storey);
     for (const [id, open] of frame.movers) this.moveDoor(id, open);
     this.furniture.update(frame.bodies);
-    this.shade.update(this.renderer, frame.sight, seconds);
+    this.shade.update(this.renderer, frame.sight, this.floors[frame.storey]!, seconds);
     this.aim(frame.feet, seconds);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private showStorey(storey: number) {
+    if (storey === this.shown) return;
+    this.shown = storey;
+    this.storeys.forEach((group, i) => (group.visible = i === storey));
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private moveDoor(id: string, open: number) {

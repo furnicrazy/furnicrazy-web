@@ -1,5 +1,17 @@
-import { compileScene, createMatch, facingToStep, describe, sceneSchema, step, viewOf, type Intent, type World } from 'furnicrazy-core';
-import { classic, demoHouse, makeRules, objectRules, readyFurniture } from 'furnicrazy-core/content';
+import {
+  compileScene,
+  createMatch,
+  facingToStep,
+  describe,
+  sceneSchema,
+  step,
+  viewOf,
+  type Intent,
+  type Rules,
+  type SceneFile,
+  type World,
+} from 'furnicrazy-core';
+import { classic, demoHouse, makeRules, modeById, objectRules, readyFurniture, type SettingValue, houseById } from 'furnicrazy-core/content';
 import type { ClientMessage, ServerMessage, WireBody } from 'furnicrazy-core/protocol';
 
 type Input = Extract<ClientMessage, { t: 'in' }>;
@@ -33,7 +45,7 @@ class Wanderer {
 
 /** A match in this page alone, spoken to through the same messages as a match on the server. */
 export class Practice {
-  private readonly rules = makeRules(classic);
+  private readonly rules: Rules;
   private readonly world: World;
   private readonly me: number;
   private readonly others: [body: number, wanderer: Wanderer][];
@@ -44,15 +56,18 @@ export class Practice {
   private told = 0;
 
   /** Without a kind nobody plays: the whole house is shown, for looking on. */
-  constructor(kind: string | null, hear: (message: ServerMessage) => void) {
+  constructor(kind: string | null, hear: (message: ServerMessage) => void, settings: Record<string, SettingValue> = {}, own: SceneFile | null = null) {
     this.hear = hear;
+    const mode = modeById(String(settings.mode ?? classic.id));
+    const file = own ?? houseById(String(settings.house ?? demoHouse.id));
+    this.rules = makeRules({ ...mode, furniture: Number(settings.furniture ?? mode.furniture) });
     const kinds = readyFurniture();
-    const scene = compileScene(sceneSchema.parse(demoHouse), objectRules);
+    const scene = compileScene(sceneSchema.parse(file), objectRules);
     const { world, seats } = createMatch(scene, this.rules, kind ? [kind, ...kinds] : kinds, kinds, Math.floor(Math.random() * 2 ** 31));
     this.world = world;
     this.me = kind ? seats[0]! : -1;
     this.others = seats.filter((id) => id !== this.me).map((id) => [id, new Wanderer()]);
-    hear({ t: 'start', scene: demoHouse, hz: world.hz, ticksPerSnapshot: 1 });
+    hear({ t: 'start', scene: file, mode: mode.id, hz: world.hz, ticksPerSnapshot: 1 });
   }
 
   input = (message: Input) => void this.inputs.push(message);
@@ -82,7 +97,7 @@ export class Practice {
     this.known = ids;
     const debris = (view ? view.debris : world.debris).map(({ kind, x, y, z, ux, uy }) => ({ kind, x, y, z, facing: facingToStep(ux, uy) }));
     const movers = (view ? view.movers : world.movers).map(({ id, open }): [string, number] => [id, open]);
-    this.hear({ t: 'snap', tick: world.tick, ack: this.ack, me: body ? structuredClone(body) : null, on, off, debris, movers });
+    this.hear({ t: 'snap', tick: world.tick, ack: this.ack, spare: 0, me: body ? structuredClone(body) : null, on, off, debris, movers });
     const out = world.out.flat();
     const left = world.bodies.filter((b) => b.actor).length;
     for (const id of out.slice(this.told)) this.hear({ t: 'out', player: id === this.me ? 0 : id, left });

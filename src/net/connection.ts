@@ -99,6 +99,15 @@ export class Connection {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(packr.pack(message));
   }
 
+  /** Sends a house file. Returns what is wrong with it, or an empty list. */
+  async bringHouse(text: string): Promise<string[]> {
+    const address = new URL(`/rooms/${this.room}/house`, server);
+    const response = await fetch(address, { method: 'POST', body: text, headers: { 'content-type': 'application/json', 'x-seat': this.seat ?? '' } });
+    const { issues } = (await response.json()) as { issues?: string[] };
+    if (response.ok) return [];
+    return issues && issues.length > 0 ? issues : ['refused'];
+  }
+
   close() {
     this.over = true;
     this.socket?.close();

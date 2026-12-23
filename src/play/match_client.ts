@@ -11,6 +11,7 @@ import {
   sceneSchema,
   stepToFacing,
   step,
+  storeyOf,
   toTicks,
   type Body,
   type Intent,
@@ -18,10 +19,11 @@ import {
   type Scene,
   type World,
 } from 'furnicrazy-core';
-import { makeRules, objectRules } from 'furnicrazy-core/content';
+import { makeRules, modeById, objectRules } from 'furnicrazy-core/content';
 import type { ClientMessage, ServerMessage, Snapshot, WireBody } from 'furnicrazy-core/protocol';
 import type { Drawn, Frame } from '../render/frame.ts';
 import { mainColour } from '../render/looks.ts';
+import { Ears } from './noises.ts';
 
 type Start = Extract<ServerMessage, { t: 'start' }>;
 type Input = Extract<ClientMessage, { t: 'in' }>;
@@ -34,6 +36,11 @@ const MOST_PENDING = 45;
 /** A correction of more than this many metres is shown at once instead of smoothly. */
 const JUMP = 1.2;
 const FREE_CAMERA_SPEED = 7;
+/** How much faster the own clock runs while inputs reach the server too late. */
+const HURRY = 1.03;
+/** How much slower it runs for every input that waits needlessly. */
+const SLOWER = 0.03;
+const MOST_SLOWER = 0.08;
 
 interface Track {
   id: number;
@@ -69,11 +76,12 @@ export class MatchClient {
   private seconds = 0;
   private roaming = { x: 0, y: 0, z: 0 };
   private wish: Intent = { mx: 0, my: 0 };
+  readonly ears: Ears;
 
   constructor(start: Start, send: (message: Input) => void) {
     this.start = start;
     this.send = send;
-    const rules = makeRules();
+    const rules = makeRules(modeById(start.mode));
     // Who has won is for the server to say; here only one player is known at all.
     for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
     this.rules = rules;
@@ -81,6 +89,10 @@ export class MatchClient {
     this.world = createWorld(this.scene, 0);
     this.world.hz = start.hz;
     this.roaming = { x: this.scene.size[0] / 2, y: this.scene.size[1] / 2, z: 0 };
+    this.ears = new Ears((id) => {
+      const mover = this.world.movers.find((m) => m.id === id);
+      return { x: mover?.homeX ?? 0, y: mover?.homeY ?? 0 };
+    });
   }
 
   get ready() {
@@ -93,9 +105,16 @@ export class MatchClient {
   get hz() {
     return this.start.hz;
   }
+  /** Length of the next tick. A little off while too many or too few inputs wait on the server, until that is even again. */
+  get tickSeconds() {
+    const spare = this.latest?.spare ?? 0;
+    const pace = spare < 0 ? HURRY : 1 - Math.min(MOST_SLOWER, Math.max(0, spare - 1) * SLOWER);
+    return 1 / (this.hz * pace);
+  }
 
   receive(snapshot: Snapshot) {
     this.latest = snapshot;
+    this.ears.snapshot(snapshot);
     for (const body of snapshot.on) this.note(body, snapshot.tick);
     for (const id of snapshot.off) {
       const track = this.tracks.get(id);
@@ -107,6 +126,7 @@ export class MatchClient {
 
   private note(body: WireBody, tick: number) {
     let track = this.tracks.get(body.id);
+    this.ears.other(track?.samples.at(-1)?.body, body);
     if (!track || track.lostAt !== null) {
       track = { id: body.id, samples: [], since: this.seconds, lostAt: null, stride: 0, last: null };
       this.tracks.set(body.id, track);
@@ -160,6 +180,8 @@ export class MatchClient {
   /** One tick of the player's own time. */
   tick(intent: Intent) {
     this.wish = intent;
+    if (!this.me && intent.press === 'jump') this.otherStorey();
+    this.ears.self(this.me);
     if (!this.me || !this.latest) return;
     const input: Input = { t: 'in', seq: ++this.seq, ...intent };
     this.send(input);
@@ -193,7 +215,9 @@ export class MatchClient {
       bodies.push({ key: `debris:${d.x},${d.y}`, look: 'shards', x: d.x, y: d.y, z: d.z, ux, uy, light: lightAt(d.x, d.y), tint: mainColour(d.kind) });
     }
     const movers = new Map(this.world.movers.map((m) => [m.id, m.open]));
-    return { feet: at, sight: me && this.sightFrom(me, at), bodies, movers };
+    const storey = storeyOf(this.world.storeys, me ? me.z : at.z);
+    const shown = me ? bodies : bodies.filter((b) => storeyOf(this.world.storeys, b.z) === storey);
+    return { feet: at, storey, sight: me && this.sightFrom(me, at), bodies: shown, movers };
   }
 
   /** Keeps the time at which others are shown steadily behind the newest snapshot. */
@@ -203,6 +227,17 @@ export class MatchClient {
     const gap = target - this.shownTick;
     if (Math.abs(gap) > this.hz / 2) this.shownTick = target;
     else this.shownTick += seconds * this.hz + (gap + this.start.ticksPerSnapshot / 2) * Math.min(1, seconds * 4);
+  }
+
+  /** Whoever is out can look at the other storeys too. */
+  private otherStorey() {
+    const { storeys } = this.world;
+    this.roaming.z = storeys[(storeyOf(storeys, this.roaming.z) + 1) % storeys.length]!;
+  }
+
+  /** How many storeys the house has. */
+  get storeys() {
+    return this.world.storeys.length;
   }
 
   /** Whoever is out moves the picture with the same keys. */
@@ -221,8 +256,9 @@ export class MatchClient {
     const solids = new Map(world.solids.map((s) => [s.id, s]));
     const range = rules.mode.sightRadius;
     const seenSolids = new Map<string, boolean>();
+    const storey = storeyOf(world.storeys, me.z);
     for (const s of world.solids) {
-      if (!s.blocksSight || Math.hypot(s.x - eye.x, s.y - eye.y) > range * 3) continue;
+      if (!s.blocksSight || s.storey !== storey || Math.hypot(s.x - eye.x, s.y - eye.y) > range * 3) continue;
       seenSolids.set(s.id, canSee(eye, range, { ...s, key: s.id }, known));
     }
     const blockers = known.map((b) => ({ ...b, stand: solids.get(b.key)?.stand ?? false, loose: !solids.has(b.key) }));
@@ -269,12 +305,19 @@ export class MatchClient {
       ux: mix(ax, bx, k),
       uy: mix(ay, by, k),
       struck: struck === undefined ? undefined : struck + later,
-      alive: alive && { since: alive.since + later, moving: alive.moving, stride: track.stride, action: alive.action && this.motionOf(alive.action, later) },
+      alive: alive && {
+        since: alive.since + later,
+        moving: alive.moving,
+        stride: track.stride,
+        action: alive.action && this.motionOf(kind, alive.action, later),
+      },
       light: 1,
     };
   }
 
-  private motionOf(action: { id: string; phase: number; progress: number }, later: number) {
+  private motionOf(kind: string, action: { id: string; phase: number; progress: number }, later: number) {
+    // What people do is told in seconds.
+    if (this.rules.kinds[kind]!.npc) return { motion: action.id.split('.').at(-1)!, at: action.progress + later };
     const def = this.rules.actions[action.id];
     if (!def || action.id === 'door.slide') return undefined;
     const length = def.phases[action.phase]?.seconds ?? 1;
@@ -296,7 +339,9 @@ export class MatchClient {
       moving: Math.hypot(me.x - this.before.x, me.y - this.before.y) > 1e-4,
       stride: this.stride,
       action:
-        running && phase ? this.motionOf({ id: running.id, phase: running.phase, progress: running.ticks / toTicks(this.world, phase.seconds) }, 0) : undefined,
+        running && phase
+          ? this.motionOf(me.kind, { id: running.id, phase: running.phase, progress: running.ticks / toTicks(this.world, phase.seconds) }, 0)
+          : undefined,
     };
     return drawn;
   }

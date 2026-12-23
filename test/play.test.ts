@@ -1,5 +1,5 @@
 import type { Intent } from 'furnicrazy-core';
-import type { ClientMessage, ServerMessage } from 'furnicrazy-core/protocol';
+import type { ClientMessage, ServerMessage, Snapshot } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
 import { MatchClient } from '../src/play/match_client.ts';
 import { Practice } from '../src/play/practice.ts';
@@ -55,6 +55,23 @@ describe('own furniture', () => {
     const real = world.world.bodies.find((b) => b.id === world.me);
     if (!real) return; // beaten by one of the others
     expect(Math.hypot(client.self!.x - real.x, client.self!.y - real.y)).toBeLessThan(0.05);
+  });
+
+  it('runs a little slower while its inputs wait on the server, and faster while they come late', () => {
+    let start!: Extract<ServerMessage, { t: 'start' }>;
+    let snap!: Snapshot;
+    const practice = new Practice('pouf', (m) => void (m.t === 'start' ? (start = m) : m.t === 'snap' && (snap = m)));
+    practice.tick();
+    const client = new MatchClient(start, () => {});
+    const paceAt = (spare: number) => {
+      client.receive({ ...snap, spare });
+      return 1 / client.tickSeconds / client.hz;
+    };
+    expect(paceAt(0)).toBe(1);
+    expect(paceAt(1)).toBe(1);
+    expect(paceAt(3)).toBeLessThan(1);
+    expect(paceAt(6)).toBeGreaterThan(0.9);
+    expect(paceAt(-1)).toBeGreaterThan(1);
   });
 
   it('is drawn without leaps', () => {

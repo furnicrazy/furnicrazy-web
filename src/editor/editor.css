@@ -1,0 +1,180 @@
+.editor {
+  height: 100%;
+  display: grid;
+  grid-template: 'top top' auto 'plan side' 1fr / 1fr 312px;
+  background: #2b2433;
+  outline: none;
+}
+.editor header {
+  grid-area: top;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 14px;
+  background: var(--wood);
+}
+.editor .name {
+  width: 220px;
+  min-height: 40px;
+}
+.editor header a {
+  margin-left: auto;
+}
+.editor select {
+  font: inherit;
+  color: inherit;
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+  max-width: 100%;
+}
+.editor aside {
+  grid-area: side;
+  overflow: auto;
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.editor aside .card {
+  padding: 14px;
+  display: grid;
+  gap: 9px;
+}
+.editor aside .card.row {
+  display: flex;
+}
+.editor aside .row {
+  gap: 6px;
+}
+.editor aside button {
+  min-height: 36px;
+  padding: 3px 12px;
+  border-width: 1.5px;
+}
+.editor button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.editor small {
+  color: var(--soft-ink);
+}
+.amount {
+  display: grid;
+  grid-template-columns: 6em 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.amount input,
+.amount select {
+  min-height: 36px !important;
+  min-width: 0;
+  width: 100%;
+}
+.verdict .fine {
+  color: var(--vacuum);
+}
+.verdict ul {
+  display: grid;
+  gap: 4px;
+}
+
+.plan {
+  grid-area: plan;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 10px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.plan .ground {
+  fill: #3a3142;
+}
+.plan text {
+  font-size: 17px;
+  fill: #3a2f45;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+.plan .object,
+.plan .wall,
+.plan .stairs {
+  cursor: grab;
+}
+.plan .object rect {
+  stroke: #3a2f4588;
+  stroke-width: 2;
+}
+.plan .wall line {
+  stroke: #fff6e6;
+}
+.plan .stairs rect {
+  fill: #fbdcae;
+  stroke: #c98a50;
+  stroke-width: 2;
+}
+.plan .stairs line {
+  stroke: #c98a50;
+  stroke-width: 2;
+}
+.plan .stairs text {
+  font-size: 34px;
+}
+.plan .zone rect {
+  fill: none;
+  stroke: #1f8d80;
+  stroke-width: 3;
+  stroke-dasharray: 12 8;
+  pointer-events: none;
+}
+.plan .zone text {
+  text-anchor: start;
+  fill: #12665c;
+  pointer-events: auto;
+  cursor: grab;
+}
+.plan .entrance {
+  fill: #e0605e;
+  stroke: #fff;
+  stroke-width: 3;
+  pointer-events: none;
+}
+.plan rect.chosen,
+.plan .object.chosen rect,
+.plan .stairs.chosen rect {
+  stroke: #ff5a4d;
+  stroke-width: 5;
+}
+.plan .zone.chosen rect {
+  stroke: #ff5a4d;
+}
+.plan .wall.chosen line {
+  stroke: #ff8b80;
+}
+.plan .handle {
+  fill: #ff5a4d;
+  stroke: #fff;
+  stroke-width: 3;
+  cursor: crosshair;
+}
+@media (max-width: 760px) {
+  .editor {
+    grid-template: 'top' auto 'plan' 46vh 'side' 1fr / 1fr;
+  }
+}
+
+.editor aside .point {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -1,14 +1,11 @@
-import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
 
-const conditions = ['source', ...defaultClientConditions];
 export default defineConfig({
   base: './',
-  resolve: { conditions, dedupe: ['three'] },
-  ssr: { resolve: { conditions } },
+  resolve: { dedupe: ['three'] },
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   optimizeDeps: { exclude: ['furnicrazy-core'] },
   server: { fs: { allow: ['..'] } },
-  build: { target: 'es2024', rolldownOptions: { input: { index: 'index.html', workshop: 'workshop.html' } } },
+  build: { target: 'es2024', rolldownOptions: { input: { index: 'index.html', workshop: 'workshop.html', editor: 'editor.html' } } },
   test: { include: ['test/**/*.test.ts'] },
 });

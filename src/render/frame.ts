@@ -22,6 +22,8 @@ export interface Drawn {
 export interface Frame {
   /** The camera is a fixed height above these feet. */
   feet: { x: number; y: number; z: number };
+  /** The storey that is shown; the others are left out. */
+  storey: number;
   /** Whose sight darkens the picture, or null to show everything. */
   sight: { eye: Eye; blockers: (Blocker & { stand: boolean; loose: boolean })[]; seenSolids: Map<string, boolean> } | null;
   bodies: Drawn[];

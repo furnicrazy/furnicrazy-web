@@ -228,7 +228,7 @@ export class Bench {
     const feet = own && this.options.look !== 'game' ? { x: own.x, y: own.y, z: 0 } : { x: MIDDLE, y: MIDDLE, z: 0 };
     this.aim(feet);
     this.mark();
-    this.stage.draw({ feet, sight: null, bodies, movers: new Map(this.world.movers.map((m) => [m.id, m.open])) });
+    this.stage.draw({ feet, storey: 0, sight: null, bodies, movers: new Map(this.world.movers.map((m) => [m.id, m.open])) });
     this.request = requestAnimationFrame(this.paint);
   };
 

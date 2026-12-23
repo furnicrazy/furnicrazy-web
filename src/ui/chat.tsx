@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { LIMITS } from 'furnicrazy-core/protocol';
-import { focus, lines, tell, type Line } from './store.ts';
+import { focus, isTouch, lines, tell, type Line } from './store.ts';
 
 const Said = ({ line }: { line: Line }) => (
   <li class={line.kind}>
@@ -54,6 +54,11 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
           <Said key={line.id} line={line} />
         ))}
       </ul>
+      {inMatch && !open && canTalk && isTouch.value && (
+        <button type="button" onClick={() => (focus.value = 'chat')}>
+          說話
+        </button>
+      )}
       {open && canTalk && (
         <input
           ref={field}

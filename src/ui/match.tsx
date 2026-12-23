@@ -1,13 +1,16 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
-import { reachableMover, type Mover, type World } from 'furnicrazy-core';
+import { reachableMover, type Intent, type Mover, type World } from 'furnicrazy-core';
 import { keyName } from '../play/keys.ts';
 import { Keyboard } from '../play/keyboard.ts';
 import type { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
+import { takeTouch } from '../play/touch.ts';
 import { Chat } from './chat.tsx';
 import { KeySettings } from './key_settings.tsx';
-import { bindings, focus, leave, left, practice, practise } from './store.ts';
+import { bindings, focus, isTouch, leave, left, practice, practise } from './store.ts';
+import { TouchPad } from './touch_pad.tsx';
+import { Volume } from './volume.tsx';
 
 interface Hud {
   alive: boolean;
@@ -22,12 +25,21 @@ interface Hud {
 }
 const hud = signal<Hud | null>(null);
 
-const doorHint = (door: Mover) => `按 ${keyName(bindings.value.use)} ${door.open >= 1 || (door.open > 0 && !door.opening) ? '關上' : '拉開'}門`;
+const doorVerb = (door: Mover) => (door.open >= 1 || (door.open > 0 && !door.opening) ? '關門' : '拉門');
 
 function readHud(client: MatchClient): Hud | null {
   if (!client.ready) return null;
   const { self, rules, hz } = client;
-  if (!self) return { alive: false, health: 0, state: '你被打壞了。用方向鍵看看其他人。', progress: null, attack: 0, skill: null, door: null };
+  if (!self)
+    return {
+      alive: false,
+      health: 0,
+      state: client.storeys > 1 ? '你被打壞了。移動可以看其他人，跳可以看另一層樓。' : '你被打壞了。移動可以看其他人。',
+      progress: null,
+      attack: 0,
+      skill: null,
+      door: null,
+    };
   const actor = self.actor!;
   const kind = rules.kinds[self.kind]!;
   const id = actor.action?.id ?? '';
@@ -50,7 +62,7 @@ function readHud(client: MatchClient): Hud | null {
     progress: channel ? actor.action!.ticks / (channel.seconds * hz) : null,
     attack: waiting('attack') ?? 0,
     skill: waiting('skill'),
-    door: door && doorHint(door),
+    door: door && doorVerb(door),
   };
 }
 
@@ -71,8 +83,9 @@ function Menu() {
   }
   return (
     <aside class="card menu">
-      <h2>按鍵</h2>
-      <KeySettings />
+      <h2>{isTouch.value ? '聲音' : '按鍵和聲音'}</h2>
+      {!isTouch.value && <KeySettings />}
+      <Volume />
       <div class="row">
         <button type="button" class="main" onClick={() => (focus.value = 'match')}>
           繼續玩
@@ -85,6 +98,9 @@ function Menu() {
   );
 }
 
+/** A keyboard on a tablet works next to the thumbs. */
+const merged = (a: Intent, b: Intent): Intent => ({ ...(a.mx || a.my ? a : b), press: a.press ?? b.press });
+
 export function Match({ client }: { client: MatchClient }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -94,7 +110,7 @@ export function Match({ client }: { client: MatchClient }) {
     );
     let ticks = 0;
     const player = new Player(canvas.current!, client, {
-      intent: () => keyboard.take(),
+      intent: () => (isTouch.value ? merged(keyboard.take(), takeTouch()) : keyboard.take()),
       beforeTick: () => practice.value?.tick(),
       afterTick() {
         if (++ticks % 3 === 0) hud.value = readHud(client);
@@ -114,12 +130,16 @@ export function Match({ client }: { client: MatchClient }) {
   const h = hud.value;
   const b = bindings.value;
   return (
-    <main class="match">
+    <main class={isTouch.value ? 'match touch' : 'match'}>
       <canvas ref={canvas} class="stage" />
       {!h && <p class="hint-bubble">正在走進房子…</p>}
       {left.value !== null && <p class="left">剩下 {left.value} 個玩家</p>}
       {h?.progress != null && <div class="ring" style={{ '--done': `${h.progress * 100}%` }} />}
-      {h?.door && <p class="hint-bubble">{h.door}</p>}
+      {h?.door && !isTouch.value && (
+        <p class="hint-bubble">
+          按 {keyName(b.use)} {h.door}
+        </p>
+      )}
       {h && (
         <section class="card status">
           <p>{h.state}</p>
@@ -128,12 +148,14 @@ export function Match({ client }: { client: MatchClient }) {
               <div class="health" role="meter" aria-label="血量" aria-valuenow={Math.round(h.health * 100)}>
                 <div style={{ width: `${h.health * 100}%` }} />
               </div>
-              <div class="pips">
-                <Pip name="攻擊" code={b.attack} waiting={h.attack} />
-                {h.skill !== null && <Pip name="特殊攻擊" code={b.skill} waiting={h.skill} />}
-                <Pip name="跳" code={b.jump} waiting={0} />
-                <Pip name="躲" code={b.hide} waiting={0} />
-              </div>
+              {!isTouch.value && (
+                <div class="pips">
+                  <Pip name="攻擊" code={b.attack} waiting={h.attack} />
+                  {h.skill !== null && <Pip name="特殊攻擊" code={b.skill} waiting={h.skill} />}
+                  <Pip name="跳" code={b.jump} waiting={0} />
+                  <Pip name="躲" code={b.hide} waiting={0} />
+                </div>
+              )}
             </>
           )}
           {!h.alive && practice.value && (
@@ -143,6 +165,10 @@ export function Match({ client }: { client: MatchClient }) {
           )}
         </section>
       )}
+      {h &&
+        isTouch.value &&
+        focus.value === 'match' &&
+        (h.alive ? <TouchPad attack={h.attack} skill={h.skill} door={h.door} /> : <TouchPad attack={0} skill={null} door={null} />)}
       <Chat inMatch canTalk={!practice.value} />
       <Menu />
     </main>

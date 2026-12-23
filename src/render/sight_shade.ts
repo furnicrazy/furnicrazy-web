@@ -75,6 +75,7 @@ export class SightShade {
       uEye: { value: new Vector3() },
       uBlockers: { value: this.blockers },
       uCount: { value: 0 },
+      uFloor: { value: 0 },
     });
     this.blurPass = this.pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } });
   }
@@ -124,7 +125,9 @@ export class SightShade {
     this.brightness.needsUpdate = true;
   }
 
-  update(renderer: WebGLRenderer, sight: Frame['sight'], seconds: number) {
+  /** `floor` is the height of the floor of the storey that is shown. */
+  update(renderer: WebGLRenderer, sight: Frame['sight'], floor: number, seconds: number) {
+    this.sightPass.material.uniforms.uFloor!.value = floor;
     this.uniforms.uShowAll.value = sight ? 0 : 1;
     if (!sight) return;
     this.fadeObjects(sight.seenSolids, seconds);
@@ -175,10 +178,10 @@ export class SightShade {
 const sightShader = (radius: number, lowest: number, tallest: number) => `
 precision highp float; precision highp sampler2D;
 in vec2 vAt; out vec4 colour;
-uniform vec3 uEye; uniform sampler2D uBlockers; uniform int uCount;
+uniform vec3 uEye; uniform sampler2D uBlockers; uniform int uCount; uniform float uFloor;
 void main() {
   vec2 d = vAt * ${radius.toFixed(3)};
-  float hidden = -1e9, ground = 0.;
+  float hidden = -1e9, ground = uFloor;
   for (int i = 0; i < uCount; i++) {
     vec4 a = texelFetch(uBlockers, ivec2(i, 0), 0), b = texelFetch(uBlockers, ivec2(i, 1), 0);
     vec2 e = uEye.xy - a.xy;

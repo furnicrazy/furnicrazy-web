@@ -1,10 +1,10 @@
-import { dialsOf } from 'furnicrazy-core/content';
+import { dialsOf, fullName } from 'furnicrazy-core/content';
 import { ownerName } from './change.ts';
 
 /** A number by its full name, for people. */
 export function numberName(owner: string, key: string) {
   const dial = dialsOf(owner).find((d) => d.key === key);
-  return dial ? `${ownerName(owner)}的「${dial.group}：${dial.name}」` : `「${owner}.${key}」`;
+  return dial ? `${ownerName(owner)}的「${fullName(dial)}」` : `「${owner}.${key}」`;
 }
 
 const FILE: [RegExp, (...found: string[]) => string][] = [
@@ -19,11 +19,14 @@ export function inWords(issue: string): string {
     const found = pattern.exec(issue);
     if (found) return say(...found.slice(1));
   }
+  const [, whose, which] = /^numbers\.(\w+)\.([\w.]+): /.exec(issue) ?? [];
+  if (whose && which) return `${numberName(whose, which)}要填數字。`;
   const [, owner, key, problem] = /^(\w+)\.([\w.]+): (.+)$/.exec(issue) ?? [];
   if (!owner || !key || !problem) return '這不是數值檔案，或是別的版本做的。';
   const range = /^must be from ([\d.]+) to ([\d.]+)$/.exec(problem);
   if (range) return `${numberName(owner, key)}要在 ${range[1]} 到 ${range[2]} 之間。`;
   if (problem === 'unknown number') return `不認識${numberName(owner, key)}這個數值。`;
-  if (problem.startsWith('faster than')) return `${numberName(owner, key)}衝得太快，請縮短距離或加長時間。`;
-  return `${numberName(owner, key)}不對：${problem}`;
+  const dash = /^goes at most ([\d.]+) metres in ([\d.]+) seconds$/.exec(problem);
+  if (dash) return `${ownerName(owner)}衝得太快：${dash[2]} 秒最多衝 ${dash[1]} 公尺。請縮短距離，或把出招時間加長。`;
+  return '這不是數值檔案，或是別的版本做的。';
 }

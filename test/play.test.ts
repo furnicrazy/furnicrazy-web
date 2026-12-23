@@ -50,11 +50,16 @@ describe('own furniture', () => {
 
   it('ends up where the server has it', () => {
     const { client, run, world } = delayed(4);
+    const real = () => world.world.bodies.find((b) => b.id === world.me);
     for (let i = 0; i < 90; i++) run({ mx: Math.sign(Math.sin(i / 9)), my: Math.sign(Math.cos(i / 13)) });
-    for (let i = 0; i < 15; i++) run({ mx: 0, my: 0 });
-    const real = world.world.bodies.find((b) => b.id === world.me);
-    if (!real) return; // beaten by one of the others
-    expect(Math.hypot(client.self!.x - real.x, client.self!.y - real.y)).toBeLessThan(0.05);
+    // Somebody else may push it just now, which the client only hears of later.
+    for (let i = 0, still = 0; i < 600 && still < 15; i++) {
+      const before = real()?.x;
+      run({ mx: 0, my: 0 });
+      if (!real()) return; // beaten by one of the others
+      still = real()!.x === before ? still + 1 : 0;
+    }
+    expect(Math.hypot(client.self!.x - real()!.x, client.self!.y - real()!.y)).toBeLessThan(0.05);
   });
 
   it('runs a little slower while its inputs wait on the server, and faster while they come late', () => {

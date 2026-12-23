@@ -1,16 +1,15 @@
 import type { Rules } from 'furnicrazy-core';
 import { computed } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { draft } from '../tuning/draft.ts';
 import { rulesFor, type Strike } from '../tuning/measure.ts';
 import { usesToBreak } from '../tuning/oddities.ts';
 import { published } from '../tuning/published.ts';
-import { digits } from './dial_row.tsx';
-import { effects, sharedDials, weakest } from './state.ts';
+import { digits } from './typing.ts';
+import { effects, model, options, sharedValue, shownNumbers } from './state.ts';
 
 const NAMES: Record<string, string> = { windup: '預備', active: '出招', recovery: '收招', rest: '冷卻' };
 const HZ = 30;
-const rulesNow = computed(() => rulesFor(draft.value));
+const rulesNow = computed(() => rulesFor(shownNumbers.value));
 const rulesBefore = computed(() => rulesFor(published.value));
 /** The running action, told by the preview on every picture. */
 export const running: { now: { slot: string; seconds: number } | null } = { now: null };
@@ -70,11 +69,11 @@ function Timeline({ id, slot }: { id: string; slot: Slot }) {
   );
 }
 
-function Fact({ name, now, before, unit }: { name: string; now: number | null; before: number | null | undefined; unit: string }) {
-  const text = (v: number | null) => (v === null ? '不會' : `${digits(Number(v.toFixed(2)))} ${unit}`);
+function Fact({ name, about, now, before, unit }: { name: string; about: string; now: number | null; before: number | null | undefined; unit: string }) {
+  const text = (v: number | null) => (v === null ? '不會' : `${digits(Number(v.toFixed(2)))} ${unit}`.trim());
   const moved = before !== undefined && text(now) !== text(before);
   return (
-    <div class={moved ? 'fact moved' : 'fact'}>
+    <div class={moved ? 'fact moved' : 'fact'} title={about}>
       <dt>{name}</dt>
       <dd>
         {text(now)}
@@ -84,51 +83,38 @@ function Fact({ name, now, before, unit }: { name: string; now: number | null; b
   );
 }
 
-function StrikeFacts({ slot, now, before }: { slot: Slot; now: Strike; before: Strike | null }) {
-  const id = effects.value!.id;
-  const uses = usesToBreak(now.damage, weakest.value);
-  const usesBefore = before && usesToBreak(before.damage, weakest.value);
+const reachOf = (s: Strike | null) => (s && s.damage > 0 ? s.reach : null);
+const inescapableOf = (s: Strike | null) => (s && s.damage > 0 ? s.inescapable : null);
+const usesOf = (s: Strike | null) => (s && usesToBreak(s.damage, sharedValue('hp'))?.uses) ?? null;
+
+/** What all the numbers come to, tried out with the rules of the game; for the attack that is being looked at. */
+export function Results() {
+  const measured = effects.value;
+  if (!measured || measured.id !== model.value) return null;
+  const { now, before, id } = measured;
+  const slot: Slot = options.value.marks.slot ?? 'attack';
+  const [strike, was] = [now[slot], before[slot]];
+  if (!strike) return <p class="results-now">{slot === 'attack' ? '攻擊還沒做' : '特殊攻擊還沒做'}</p>;
+  const hp = sharedValue('hp');
+  const uses = usesToBreak(strike.damage, hp);
   return (
-    <section class="strike">
-      <h3>{slot === 'attack' ? '攻擊' : '特殊攻擊'}</h3>
+    <section class="results-now" aria-label="實際效果">
       <Timeline id={id} slot={slot} />
       <dl class="facts">
-        <Fact name="按下後多久打到" now={now.startsAfter} before={before?.startsAfter} unit="秒" />
-        <Fact name="多久能再用" now={now.again} before={before?.again} unit="秒" />
-        <Fact name="用一次的傷害" now={now.damage} before={before?.damage} unit="" />
+        <Fact name="按下後多久打到" about="對方就站在正前方的時候" now={strike.startsAfter} before={was?.startsAfter} unit="秒" />
+        <Fact name="多久能再用" about="從按下到可以再按" now={strike.again} before={was?.again} unit="秒" />
+        <Fact name="用一次的傷害" about="對方站在前面不動，一次總共受到多少" now={strike.damage} before={was?.damage} unit="" />
+        <Fact name="幾次打壞一件" about={`每次都打中，打壞血量 ${hp} 的傢俱要用幾次`} now={usesOf(strike)} before={was ? usesOf(was) : undefined} unit="次" />
+        <Fact name="真的打得到多遠" about="從身體前緣算起，對方站著不動" now={reachOf(strike)} before={was ? reachOf(was) : undefined} unit="公尺" />
         <Fact
-          name="真的打得到多遠"
-          now={now.damage > 0 ? now.reach : null}
-          before={before ? (before.damage > 0 ? before.reach : null) : undefined}
+          name="逃不掉的距離"
+          about="對方看到預備動作才走開，離這麼近還是會被打到"
+          now={inescapableOf(strike)}
+          before={was ? inescapableOf(was) : undefined}
           unit="公尺"
         />
       </dl>
-      {uses && (
-        <p class={usesBefore && usesBefore.uses !== uses.uses ? 'note moved' : 'note'}>
-          每次都打中的話，用 {uses.uses} 次打壞血量 {weakest.value} 的傢俱
-          {usesBefore && usesBefore.uses !== uses.uses && `（原本 ${usesBefore.uses} 次）`}
-          {uses.fewerFrom !== null && `；傷害到 ${uses.fewerFrom} 就只要 ${uses.uses - 1} 次`}。
-        </p>
-      )}
-    </section>
-  );
-}
-
-/** What all the numbers come to, tried out with the rules of the game. */
-export function Results() {
-  const measured = effects.value;
-  if (!measured) return null;
-  const { now, before } = measured;
-  return (
-    <section class="results-now" aria-label="實際效果">
-      <h2>實際效果</h2>
-      <p class="note">不是用公式算的，是照遊戲規則試打出來的。</p>
-      <dl class="facts">
-        <Fact name="走 5 公尺" now={now.walk} before={before.walk} unit="秒" />
-        <Fact name="躲回去" now={sharedDials.value.get('hideSeconds')!.value} before={undefined} unit="秒" />
-      </dl>
-      {now.attack && <StrikeFacts slot="attack" now={now.attack} before={before.attack} />}
-      {now.skill && <StrikeFacts slot="skill" now={now.skill} before={before.skill} />}
+      {uses?.fewerFrom && <p class="hint-line">一次的傷害到 {uses.fewerFrom}，打壞一件就少用一次。</p>}
     </section>
   );
 }

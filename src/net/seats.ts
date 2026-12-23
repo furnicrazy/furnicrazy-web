@@ -1,3 +1,5 @@
+import { keep, recall } from '../kept.ts';
+
 /** Places in rooms that this browser holds, so that a page that was closed or reloaded gets its own back. */
 const STORE = 'furnicrazy.seats';
 const MOST_KEPT = 12;
@@ -7,12 +9,8 @@ interface Seat {
 }
 
 function kept(): Seat[] {
-  try {
-    const list: unknown = JSON.parse(localStorage.getItem(STORE) ?? '[]');
-    return Array.isArray(list) ? list.filter((s): s is Seat => typeof s?.room === 'string' && typeof s?.seat === 'string') : [];
-  } catch {
-    return [];
-  }
+  const list = recall(STORE);
+  return Array.isArray(list) ? list.filter((s): s is Seat => typeof s?.room === 'string' && typeof s?.seat === 'string') : [];
 }
 
 /** Holds a seat for as long as the page is open. False if another tab has it. */
@@ -35,10 +33,7 @@ export async function freeSeat(room: string): Promise<string | undefined> {
 export function keepSeat(room: string, seat: string) {
   const list = kept();
   if (list.some((s) => s.seat === seat)) return;
-  try {
-    localStorage.setItem(STORE, JSON.stringify([{ room, seat }, ...list].slice(0, MOST_KEPT)));
-  } catch {
-    // Without storage a reload simply joins as somebody new.
-  }
+  // Without storage a reload simply joins as somebody new.
+  keep(STORE, [{ room, seat }, ...list].slice(0, MOST_KEPT));
   if (navigator.locks) void hold(seat);
 }

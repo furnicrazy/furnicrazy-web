@@ -8,27 +8,39 @@ const server = new URL((import.meta.env?.VITE_SERVER as string | undefined) ?? '
 const WAKING_SECONDS = 100;
 const RETRY_SECONDS = [0.5, 1, 2, 4, 8, 8, 8, 8];
 
+/** Why it ended. `updating`: the page is newer than the server, which will follow in a few minutes. */
+export type End = Farewell | 'unreachable' | 'updating';
 export type State = 'waking' | 'open' | 'retrying' | 'closed';
 interface Handlers {
   message(message: ServerMessage): void;
   state(state: State): void;
   /** The end; no more attempts are made. */
-  closed(why: Farewell | 'unreachable'): void;
+  closed(why: End): void;
 }
 
-/** Waits until the server answers, waking it if need be. */
-async function awake(): Promise<boolean> {
+/** Whether version `a` came before `b`. */
+export function isOlder(a: string, b: string) {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  const at = x!.findIndex((n, i) => n !== y![i]);
+  return at >= 0 && x![at]! < (y![at] ?? 0);
+}
+
+/** Waits until the server answers, waking it if need be. Returns why nobody can play now, if so. */
+async function wake(): Promise<End | null> {
   const until = performance.now() + WAKING_SECONDS * 1000;
   while (performance.now() < until) {
     try {
       const response = await fetch(new URL('/health', server), { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
-      if (response.ok) return true;
+      if (response.ok) {
+        const { core } = (await response.json()) as { core?: string };
+        return core && isOlder(core, CORE_VERSION) ? 'updating' : null;
+      }
     } catch {
       // Not there yet.
     }
     await new Promise((r) => setTimeout(r, 1500));
   }
-  return false;
+  return 'unreachable';
 }
 
 /** Keeps one place in one room, through reloads and short losses of the connection. */
@@ -51,8 +63,9 @@ export class Connection {
 
   private async begin() {
     if (this.room) this.seat = await freeSeat(this.room);
-    if (await awake()) this.open();
-    else this.finish('unreachable');
+    const problem = await wake();
+    if (problem) this.finish(problem);
+    else this.open();
   }
 
   private open() {
@@ -87,7 +100,7 @@ export class Connection {
     setTimeout(() => this.open(), wait * 1000);
   }
 
-  private finish(why: Farewell | 'unreachable') {
+  private finish(why: End) {
     if (this.over) return;
     this.over = true;
     this.socket?.close();

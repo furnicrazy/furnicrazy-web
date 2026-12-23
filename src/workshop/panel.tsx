@@ -1,76 +1,82 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { SHARED, type DialValue } from 'furnicrazy-core/content';
+import { Fragment } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
+import { dialsOf, fullName, SHARED, type DialValue } from 'furnicrazy-core/content';
 import { ownerName } from '../tuning/change.ts';
 import { changes, draft, putAllBack } from '../tuning/draft.ts';
 import type { Bench } from './bench.ts';
 import { DialRow } from './dial_row.tsx';
-import { Results } from './results.tsx';
-import { changedOf, demonstrationOf, dials, isFurniture, lookAt, oddities, owner, publishedDials, sharedDials, turned } from './state.ts';
+import { changedOf, demonstrationOf, dials, isFurniture, lookAt, mistakeOf, oddities, owner, publishedDials, sharedDials, show, turnedOf } from './state.ts';
 
 /** In the order they are usually asked for; anything new comes after. */
 const ORDER = ['身體', '攻擊', '特殊攻擊', '視野', '跳', '摔下來'];
-const groupsOf = (list: DialValue[]) => {
-  const names = [...new Set(list.map((d) => d.group))];
+export const byGroup = (a: string, b: string) => {
   const place = (name: string) => (ORDER.includes(name) ? ORDER.indexOf(name) : ORDER.length);
-  return names.toSorted((a, b) => place(a) - place(b)).map((name) => ({ name, dials: list.filter((d) => d.group === name) }));
+  return place(a) - place(b);
 };
+/** What every piece of furniture has in the end. */
+const MADE_LATER = ['攻擊', '特殊攻擊', '跳'];
 
-/** Groups that were folded up, by name, for as long as the page is open. */
+/** Groups that were folded up, and those whose seldom needed numbers are shown, for as long as the page is open. */
 const folded = signal<ReadonlySet<string>>(new Set());
+const opened = signal<ReadonlySet<string>>(new Set());
 const search = signal('');
 const onlyChanged = signal(false);
-/** Set by whoever wants a certain number to be found: the list scrolls to it once. */
-export const wanted = signal<string | null>(null);
+/** The list scrolls to this number once. */
+const wanted = signal<string | null>(null);
+
+const without = (set: ReadonlySet<string>, name: string) => new Set([...set].filter((n) => n !== name));
+/** Goes to one number, whatever hides it now. */
+export function goTo(id: string, key: string) {
+  const dial = dialsOf(id).find((d) => d.key === key);
+  if (!dial) return show(id);
+  search.value = '';
+  onlyChanged.value = false;
+  folded.value = without(folded.value, dial.group);
+  if (dial.rare) opened.value = new Set([...opened.value, dial.group]);
+  wanted.value = key;
+  show(id);
+}
 
 /** After a change has settled, the furniture shows what it did. */
 const SHOW_AFTER_MS = 420;
-export const showsChanges = signal(true);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+export const showsChanges = signal(!calm.matches);
 
 function Group({ name, list, onTurn }: { name: string; list: DialValue[]; onTurn(d: DialValue): void }) {
-  const [all, setAll] = useState(false);
   const id = owner.value;
   const before = publishedDials.value;
+  const turned = turnedOf(id);
   const odd = (d: DialValue) => oddities.value.filter((o) => o.keys.find((k) => list.some((x) => x.key === k)) === d.key).map((o) => o.text);
-  const isChanged = (d: DialValue) => turned.value.has(d.key);
   const searching = search.value !== '' || onlyChanged.value;
-  // Whatever is changed, looked for, or odd is never folded away.
-  const shown = list.filter((d) => !d.rare || all || searching || isChanged(d) || odd(d).length > 0 || wanted.value === d.key);
+  // Whatever is changed, looked for, odd, or wrong is never folded away.
+  const shown = list.filter((d) => !d.rare || opened.value.has(name) || searching || turned.has(d.key) || odd(d).length > 0 || mistakeOf(id, d.key));
   const hidden = list.length - shown.length;
-  const count = list.filter(isChanged).length;
+  const parts = [...new Set(shown.map((d) => d.part))];
+  const count = list.filter((d) => turned.has(d.key)).length;
   const open = searching || !folded.value.has(name);
   return (
     <section class="group">
       <h2>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => {
-            const next = new Set(folded.value);
-            if (!next.delete(name)) next.add(name);
-            folded.value = next;
-          }}
-        >
+        <button type="button" aria-expanded={open} onClick={() => (folded.value = open ? new Set([...folded.value, name]) : without(folded.value, name))}>
           <span>{name}</span>
           {count > 0 && <em>改了 {count} 項</em>}
         </button>
       </h2>
       {open && (
         <div class="rows">
-          {shown.map((d) => (
-            <DialRow
-              key={`${id}.${d.key}`}
-              owner={id}
-              dial={d}
-              before={before.get(d.key)!}
-              changed={isChanged(d)}
-              shared={isFurniture(id) ? (sharedDials.value.get(d.key) ?? null) : null}
-              odd={odd(d)}
-              onTurn={onTurn}
-            />
+          {parts.map((part) => (
+            <Fragment key={part ?? ''}>
+              {part && parts.length > 1 && <h3>{part}</h3>}
+              {shown
+                .filter((d) => d.part === part)
+                .map((d) => (
+                  <DialRow key={`${id}.${d.key}`} owner={id} dial={d} before={before.get(d.key)!} changed={turned.has(d.key)} odd={odd(d)} onTurn={onTurn} />
+                ))}
+            </Fragment>
           ))}
           {hidden > 0 && (
-            <button type="button" class="quiet" onClick={() => setAll(true)}>
+            <button type="button" class="quiet" onClick={() => (opened.value = new Set([...opened.value, name]))}>
               比較少用的 {hidden} 項
             </button>
           )}
@@ -80,7 +86,7 @@ function Group({ name, list, onTurn }: { name: string; list: DialValue[]; onTurn
   );
 }
 
-/** Which furniture follows the shared numbers does not show from the shared numbers themselves. */
+/** Which furniture does not follow the shared numbers does not show from the shared numbers themselves. */
 function SharedNote() {
   const own = Object.entries(draft.value)
     .filter(([id]) => isFurniture(id))
@@ -101,16 +107,16 @@ export function Panel({ bench }: { bench: { current: Bench | null } }) {
   const box = useRef<HTMLDivElement>(null);
   const timer = useRef(0);
   const needle = search.value.trim();
-  const found = list.filter((d) => {
-    if (onlyChanged.value && !turned.value.has(d.key)) return false;
-    return needle === '' || `${d.group}${d.name}${d.about ?? ''}`.includes(needle);
-  });
+  const turned = turnedOf(id);
+  const found = list.filter((d) => (!onlyChanged.value || turned.has(d.key)) && (needle === '' || `${fullName(d)}${d.about ?? ''}`.includes(needle)));
+  const groups = [...new Set(found.map((d) => d.group))].toSorted(byGroup);
+  const missing = isFurniture(id) && needle === '' && !onlyChanged.value ? MADE_LATER.filter((g) => !list.some((d) => d.group === g)) : [];
 
   useEffect(() => {
     if (!wanted.value) return;
     const row = box.current?.querySelector(`[data-key="${CSS.escape(wanted.value)}"]`);
     row?.scrollIntoView({ block: 'center' });
-    row?.querySelector('input')?.focus({ preventScroll: true });
+    row?.querySelector<HTMLInputElement>('input[type=text]')?.focus({ preventScroll: true });
     wanted.value = null;
   });
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -128,7 +134,7 @@ export function Panel({ bench }: { bench: { current: Bench | null } }) {
       <div class="find">
         <input
           type="search"
-          placeholder="找數值，例如「攻擊」"
+          placeholder="找數值，例如「距離」"
           aria-label="找數值"
           value={search.value}
           onInput={(e) => (search.value = e.currentTarget.value)}
@@ -143,16 +149,20 @@ export function Panel({ bench }: { bench: { current: Bench | null } }) {
         </button>
       </div>
       {id === SHARED && <SharedNote />}
-      {groupsOf(found).map((g) => (
-        <Group key={g.name} name={g.name} list={g.dials} onTurn={onTurn} />
+      {groups.map((g) => (
+        <Group key={g} name={g} list={found.filter((d) => d.group === g)} onTurn={onTurn} />
       ))}
-      {found.length === 0 && <p class="note">沒有符合的數值。</p>}
+      {found.length === 0 && <p class="note">{onlyChanged.value ? '這裡沒有改過的數值。' : '沒有符合的數值。'}</p>}
+      {missing.map((g) => (
+        <p class="note" key={g}>
+          {g}還沒做，做好之後數值會自己出現在這裡。
+        </p>
+      ))}
       {count > 0 && (
         <button type="button" onClick={() => putAllBack(id)}>
           把{ownerName(id)}的 {count} 項都還原
         </button>
       )}
-      {isFurniture(id) && <Results />}
     </div>
   );
 }

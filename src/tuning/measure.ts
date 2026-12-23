@@ -6,13 +6,14 @@ import {
   sceneSchema,
   step,
   toTicks,
+  type ActionDef,
   type Body,
   type Intent,
   type Rules,
   type SceneFile,
   type World,
 } from 'furnicrazy-core';
-import { classic, makeRules, objectRules, type Numbers } from 'furnicrazy-core/content';
+import { classic, makeRules, objectRules, tuned, type Numbers } from 'furnicrazy-core/content';
 
 /** What comes out of all the numbers together. Everything here is tried out with the rules of the game instead of computed. */
 export interface Strike {
@@ -22,10 +23,12 @@ export interface Strike {
   lasts: number;
   /** Seconds until it can be used again, from key to key. */
   again: number;
-  /** All damage that one use does to somebody who stands right in front. */
+  /** All damage that one use does to somebody in front, at the distance where it does most. */
   damage: number;
   /** Metres between the two at which it still hurts. */
   reach: number;
+  /** Metres within which it hurts even somebody who runs straight away as soon as they can react. */
+  inescapable: number;
 }
 export interface Measured {
   /** Seconds to walk five metres. */
@@ -56,15 +59,21 @@ const floor = compileScene(
   objectRules,
 );
 const MIDDLE = LONG / 200;
-/** Whoever is hit in a measurement: of ordinary size, and lasting for ever. */
-const TARGET = 'pouf';
-const FARTHEST = 9;
+/** Whoever is hit in a measurement: as large as a pouf, but with the numbers all furniture shares, so that tuning the pouf changes nobody else's results. */
+const ORDINARY = 'ordinary';
+const BODY_OF = 'pouf';
+/** Distances are tried this far apart before the last one is narrowed down. */
+const SCAN = 0.2;
 const PATIENCE_SECONDS = 60;
 const TOUCHING = 0.05;
+/** To see what is coming, think, press a key, and have it reach the server takes about this long. */
+export const REACTION_SECONDS = 0.35;
 
 /** The rules with `numbers`, for one or two on an empty floor: nobody wins. */
 export function rulesFor(numbers: Numbers): Rules {
   const rules = makeRules(classic, numbers);
+  const { mass, speed, turn, stepUp, hp } = tuned(numbers, classic).shared;
+  rules.kinds[ORDINARY] = { ...rules.kinds[BODY_OF]!, id: ORDINARY, mass, speed, turn, stepUp, hp };
   for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
   return rules;
 }
@@ -81,48 +90,73 @@ function face(rules: Rules, id: string, other: string, gap: number, hp = Number.
   world.bodies = [me, target];
   return { world, me, target };
 }
-function run(world: World, rules: Rules, me: Body, intent: Intent) {
-  step(world, rules, new Map([[me.id, intent]]));
+function run(world: World, rules: Rules, me: Body, intent: Intent, others: [number, Intent][] = []) {
+  step(world, rules, new Map([[me.id, intent], ...others]));
   return world.events.reduce((sum, e) => sum + (e.type === 'hit' && e.by === me.id ? e.damage : 0), 0);
 }
 
+/** Nothing farther away than this can be hit. */
+function outermost(rules: Rules, id: string, action: ActionDef) {
+  let ahead = 0;
+  let area = 0;
+  for (const phase of action.phases) {
+    ahead += (phase.dash ?? 0) * phase.seconds;
+    for (const ref of phase.each ?? []) {
+      const a = (ref.with as { area?: { range?: number; length?: number; half?: number; grow?: number } } | undefined)?.area;
+      if (a) area = Math.max(area, a.range ?? 0, (a.length ?? 0) + (a.half ?? 0), rules.kinds[id]!.depth / 2 + (a.grow ?? 0));
+    }
+  }
+  return ahead + area + 0.5;
+}
+
 function strike(rules: Rules, id: string, slot: 'attack' | 'skill'): Strike | null {
-  const action = rules.kinds[id]!.slots[slot];
+  const action = rules.actions[rules.kinds[id]!.slots[slot] ?? ''];
   if (!action) return null;
-  const use = (gap: number) => {
-    const { world, me } = face(rules, id, TARGET, gap);
+  const use = (gap: number, runsAway = false) => {
+    const { world, me, target } = face(rules, id, ORDINARY, gap);
     let damage = 0;
     let startsAfter: number | null = null;
     let ticks = 0;
     do {
-      const done = run(world, rules, me, ticks === 0 ? { ...STILL, press: slot } : STILL);
+      const away: [number, Intent][] = runsAway && ticks >= REACTION_SECONDS * world.hz ? [[target.id, { mx: 1, my: 0 }]] : [];
+      const done = run(world, rules, me, ticks === 0 ? { ...STILL, press: slot } : STILL, away);
       ticks++;
       if (done > 0) startsAfter ??= ticks / world.hz;
       damage += done;
     } while (me.actor!.action);
-    return { damage, startsAfter, lasts: ticks / world.hz, hz: world.hz, world };
+    return { gap, damage, startsAfter, ticks, world };
   };
-  const close = use(TOUCHING);
-  let [near, far] = [close.damage > 0 ? TOUCHING : 0, FARTHEST];
-  if (near > 0) {
+  const limit = outermost(rules, id, action);
+  /** Tries every distance: who dashes may miss what is right in front and still hit what is farther off. */
+  const tryAll = (runsAway: boolean) => {
+    const tries = [];
+    for (let gap = TOUCHING; gap < limit; gap += SCAN) tries.push(use(gap, runsAway));
+    const hits = tries.filter((t) => t.damage > 0);
+    const last = hits.at(-1);
+    if (!last) return { tries, hits, farthest: 0 };
+    let [near, far] = [last.gap, last.gap + SCAN];
     while (far - near > 0.01) {
       const middle = (near + far) / 2;
-      if (use(middle).damage > 0) near = middle;
+      if (use(middle, runsAway).damage > 0) near = middle;
       else far = middle;
     }
-  }
-  const { cooldown } = rules.actions[action]!;
+    return { tries, hits, farthest: near };
+  };
+  const { tries, hits, farthest } = tryAll(false);
+  const { ticks, world } = tries[0]!;
   return {
-    startsAfter: close.startsAfter,
-    lasts: close.lasts,
-    again: close.lasts + toTicks(close.world, cooldown) / close.hz,
-    damage: close.damage,
-    reach: near,
+    startsAfter: hits[0]?.startsAfter ?? null,
+    lasts: ticks / world.hz,
+    // The tick in which the action ends is already the first of the pause.
+    again: (ticks + toTicks(world, action.cooldown) - 1) / world.hz,
+    damage: Math.max(0, ...hits.map((h) => h.damage)),
+    reach: farthest,
+    inescapable: hits.length > 0 ? tryAll(true).farthest : 0,
   };
 }
 
 export function measure(rules: Rules, id: string): Measured {
-  const { world, me } = face(rules, id, TARGET, 10);
+  const { world, me } = face(rules, id, ORDINARY, 10);
   // Away from the other one.
   let ticks = 0;
   while (MIDDLE - me.x < 5 && ticks < PATIENCE_SECONDS * world.hz) {

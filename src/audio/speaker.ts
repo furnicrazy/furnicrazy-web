@@ -1,3 +1,4 @@
+import { keepText, recallText } from '../kept.ts';
 import { SOUNDS, type Layer, type SoundName } from './sounds.ts';
 
 const STORE = 'furnicrazy.volume';
@@ -13,12 +14,8 @@ class Speaker {
   volume = 0.7;
 
   constructor() {
-    try {
-      const saved = Number.parseFloat(localStorage.getItem(STORE) ?? '');
-      if (saved >= 0 && saved <= 1) this.volume = saved;
-    } catch {
-      // Without storage the usual volume does.
-    }
+    const saved = Number.parseFloat(recallText(STORE) ?? '');
+    if (saved >= 0 && saved <= 1) this.volume = saved;
     if (typeof addEventListener !== 'function') return;
     const wake = () => {
       this.context ??= new AudioContext();
@@ -30,11 +27,7 @@ class Speaker {
   setVolume(volume: number) {
     this.volume = volume;
     if (this.master) this.master.gain.value = volume ** 2;
-    try {
-      localStorage.setItem(STORE, String(volume));
-    } catch {
-      // Not kept for next time.
-    }
+    keepText(STORE, String(volume));
   }
 
   /** `side` from -1, left, to 1, right; `loud` from 0 to 1. */

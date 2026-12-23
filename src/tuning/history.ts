@@ -1,5 +1,5 @@
-import { readPublished, type Numbers } from 'furnicrazy-core/content';
-import { published } from './published.ts';
+import { known, type Numbers } from 'furnicrazy-core/content';
+import { take } from './published.ts';
 
 const REPOSITORY = 'beethoreven/furnicrazy-core';
 const FILE = 'content/tuning.json';
@@ -30,17 +30,18 @@ export async function releases(): Promise<Release[]> {
   return commits.map(({ sha, commit }) => ({ id: sha, at: commit.committer.date, note: commit.message.split('\n')[0]!.trim() }));
 }
 
-/** The numbers as they were published then. */
-export async function numbersOf({ id }: Release): Promise<Numbers> {
-  const response = await ask(`https://raw.githubusercontent.com/${REPOSITORY}/${id}/${FILE}`);
-  const read = readPublished(await response.text());
-  if (!read) throw new Error('not a tuning');
-  return read.numbers;
+const fileOf = async ({ id }: Release) => (await ask(`https://raw.githubusercontent.com/${REPOSITORY}/${id}/${FILE}`)).text();
+
+/** The numbers as they were published then, even if some of them would not be allowed any more. */
+export async function numbersOf(release: Release): Promise<Numbers> {
+  const { numbers } = JSON.parse(await fileOf(release)) as { numbers?: Numbers };
+  if (!numbers || typeof numbers !== 'object') throw new Error('not a tuning');
+  return known(numbers);
 }
 
 /** Reads the newest numbers past every cache, right after they were published. */
 export async function catchUp(): Promise<Release[]> {
   const all = await releases();
-  if (all[0]) published.value = await numbersOf(all[0]);
+  if (all[0]) take(await fileOf(all[0]), true);
   return all;
 }

@@ -1,15 +1,12 @@
 import { signal } from '@preact/signals';
 import type { SceneFile } from 'furnicrazy-core';
+import { keep, recall } from '../kept.ts';
 
 const STORE = 'furnicrazy.house';
 
 function read(): SceneFile | null {
-  try {
-    const file: unknown = JSON.parse(localStorage.getItem(STORE) ?? 'null');
-    return file && typeof file === 'object' && 'format' in file ? (file as SceneFile) : null;
-  } catch {
-    return null;
-  }
+  const file = recall(STORE);
+  return file && typeof file === 'object' && 'format' in file ? (file as SceneFile) : null;
 }
 
 /** The house that was drawn in this browser, if there is one. Also follows what is drawn in another tab. */
@@ -20,10 +17,5 @@ addEventListener('storage', (e) => {
 
 export function keepHouse(file: SceneFile) {
   drawnHouse.value = file;
-  try {
-    localStorage.setItem(STORE, JSON.stringify(file));
-    return true;
-  } catch {
-    return false;
-  }
+  return keep(STORE, file);
 }

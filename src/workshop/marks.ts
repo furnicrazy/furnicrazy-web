@@ -1,4 +1,4 @@
-import type { Rules } from 'furnicrazy-core';
+import { TICKS_PER_SECOND, TOP_SPEED, type Rules } from 'furnicrazy-core';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -125,7 +125,12 @@ export interface Shown {
 export function hitsOf(rules: Rules, id: string, slot: 'attack' | 'skill'): { hit: Hit; ahead: number }[] {
   const action = rules.actions[rules.kinds[id]?.slots[slot] ?? ''];
   return (action?.phases ?? []).flatMap((phase) =>
-    (phase.each ?? []).filter((ref) => ref.use === 'attack.hit').map((ref) => ({ hit: ref.with as Hit, ahead: (phase.dash ?? 0) * phase.seconds })),
+    (phase.each ?? [])
+      .filter((ref) => ref.use === 'attack.hit')
+      .map((ref) => ({
+        hit: ref.with as Hit,
+        ahead: Math.min(TOP_SPEED, phase.dash ?? 0) * (Math.max(1, Math.round(phase.seconds * TICKS_PER_SECOND)) / TICKS_PER_SECOND),
+      })),
   );
 }
 

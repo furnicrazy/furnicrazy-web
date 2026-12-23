@@ -1,5 +1,6 @@
+import { recallText } from '../kept.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Farewell } from 'furnicrazy-core/protocol';
+import type { End } from '../net/connection.ts';
 import { ROOM_CODE } from 'furnicrazy-core/protocol';
 import { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
@@ -9,7 +10,7 @@ import { SettingsForm } from './settings_form.tsx';
 import { connection, enter, farewell, pick, practiceSettings, practise } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
 
-const REASONS: Record<Farewell | 'unreachable', string> = {
+const REASONS: Record<End, string> = {
   full: '這個房間已經滿了。',
   unknown_room: '找不到這個房間，可能已經關了。檢查代碼，或開一個新的。',
   started: '這個房間正在對戰，等這場結束再加入。',
@@ -18,6 +19,8 @@ const REASONS: Record<Farewell | 'unreachable', string> = {
   version: '遊戲更新了，請重新整理頁面。',
   bad: '連線出了問題，請再試一次。',
   busy: '現在房間都開滿了，過一會兒再試。',
+  idle: '房間太久沒有人動，讓給別人用了。再開一個就好。',
+  updating: '伺服器正在更新，過幾分鐘再試。',
   unreachable: '連不上伺服器。檢查網路後再試一次。',
 };
 const codeInAddress = () => /^#\/r\/([^/]+)$/.exec(location.hash)?.[1]?.toUpperCase() ?? '';
@@ -43,7 +46,7 @@ function Diorama() {
 }
 
 export function Entry() {
-  const [name, setName] = useState(localStorage.getItem('furnicrazy.name') ?? '');
+  const [name, setName] = useState(recallText('furnicrazy.name') ?? '');
   const [code, setCode] = useState(codeInAddress());
   const waiting = connection.value !== null;
   const invited = ROOM_CODE.test(code);

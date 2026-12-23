@@ -1,26 +1,16 @@
-import { createWorld, makeActor, makeBody, compileScene, sceneSchema, step, type Rules, type World } from 'furnicrazy-core';
-import { demoHouse, dialsOf, objectRules, onlyChanges, readTuning, type Numbers } from 'furnicrazy-core/content';
+import { createWorld, makeActor, makeBody, type Rules, step, type World } from 'furnicrazy-core';
+import { dialsOf, type Numbers, onlyChanges, readTuning } from 'furnicrazy-core/content';
 import type { ServerMessage } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
 import { differences, rebase, release, restore, toFile, turnTo } from '../src/tuning/change.ts';
 import { measure, rulesFor, secondsToBreak } from '../src/tuning/measure.ts';
 import { odditiesOf, usesToBreak } from '../src/tuning/oddities.ts';
+import { inWords } from '../src/tuning/problems.ts';
+import { readNumber, stepped } from '../src/workshop/typing.ts';
+import { empty } from './floor.ts';
 import { Practice } from '../src/play/practice.ts';
 import { hitsOf, outlineOf } from '../src/workshop/marks.ts';
 
-const empty = compileScene(
-  sceneSchema.parse({
-    ...demoHouse,
-    size: [2000, 2000],
-    surfaces: [{ id: 'floor', storey: 'ground', area: [0, 0, 2000, 2000], look: 'plank' }],
-    walls: [],
-    objects: [],
-    stairs: [],
-    zones: [{ id: 'zone', surface: 'floor', area: [10, 10, 100, 100], max: 1 }],
-    entrances: [],
-  }),
-  objectRules,
-);
 /** Whether an attack does anything to a pouf that stands `z` metres in front and `x` to the side; null if there is no room for it. */
 function touches(rules: Rules, id: string, x: number, z: number): boolean | null {
   const [kind, pouf] = [rules.kinds[id]!, rules.kinds.pouf!];
@@ -37,33 +27,57 @@ function touches(rules: Rules, id: string, x: number, z: number): boolean | null
 
 describe('turning a number', () => {
   it('counts as a change only while it is not where it was', () => {
-    const turned = turnTo({}, {}, 'vacuum', 'speed', 3);
+    const turned = turnTo({}, 'vacuum', 'speed', 3);
     expect(turned).toEqual({ vacuum: { speed: 3 } });
-    expect(turnTo(turned, {}, 'vacuum', 'speed', 2.6)).toEqual({});
+    expect(turnTo(turned, 'vacuum', 'speed', 2.6)).toEqual({});
   });
 
-  it('goes back to what is published, which may be a value of its own', () => {
+  it('can be taken back to what is published, or to having no value of its own', () => {
     const published = { vacuum: { speed: 3 } };
-    const turned = turnTo(published, published, 'vacuum', 'speed', 4);
-    expect(turned).toEqual({ vacuum: { speed: 4 } });
+    const turned = turnTo(published, 'vacuum', 'speed', 4);
     expect(restore(turned, published, 'vacuum', 'speed')).toEqual(published);
     expect(release(turned, 'vacuum', 'speed')).toEqual({});
-    // The usual value is a change here.
-    expect(turnTo(published, published, 'vacuum', 'speed', 2.6)).toEqual({ vacuum: { speed: 2.6 } });
+    // Turned by hand to what all the others have, it follows them again; that is one change.
+    const followed = turnTo(published, 'vacuum', 'speed', 2.6);
+    expect(followed).toEqual({});
+    expect(differences(published, followed).map((d) => [d.from, d.to, d.follows])).toEqual([[3, 2.6, true]]);
   });
 
-  it('is kept exactly as entered when the shared number has moved meanwhile', () => {
-    const shared = turnTo({}, {}, 'shared', 'speed', 3);
-    const own = turnTo(shared, {}, 'vacuum', 'speed', 2.6);
-    expect(own).toEqual({ shared: { speed: 3 }, vacuum: { speed: 2.6 } });
-    expect(dialsOf('vacuum', own).find((d) => d.key === 'speed')).toMatchObject({ value: 2.6, follows: false });
-    expect(dialsOf('sofa', own).find((d) => d.key === 'speed')).toMatchObject({ value: 3, follows: true });
+  it('never loses a value set by hand when the shared one passes it', () => {
+    let draft = turnTo({}, 'sofa', 'speed', 2);
+    for (const speed of [1.5, 2, 2.4]) draft = turnTo(draft, 'shared', 'speed', speed);
+    expect(draft).toEqual({ sofa: { speed: 2 }, shared: { speed: 2.4 } });
+    expect(dialsOf('sofa', draft).find((d) => d.key === 'speed')).toMatchObject({ value: 2, follows: false });
+    expect(dialsOf('vacuum', draft).find((d) => d.key === 'speed')).toMatchObject({ value: 2.4, follows: true });
+  });
+
+  it('is no change if in the end everything is as it was', () => {
+    let draft = turnTo({}, 'shared', 'speed', 3);
+    draft = turnTo(draft, 'vacuum', 'speed', 2.6);
+    expect(differences({}, draft).map((d) => [d.owner, d.from, d.to])).toEqual([
+      ['shared', 2.6, 3],
+      ['vacuum', 2.6, 2.6],
+    ]);
+    draft = turnTo(draft, 'shared', 'speed', 2.6);
+    expect(differences({}, draft)).toEqual([]);
+    expect(onlyChanges(draft)).toEqual({});
   });
 
   it('leaves what it was given alone', () => {
     const before = Object.freeze({ sofa: Object.freeze({ hp: 80 }) }) as Numbers;
-    expect(turnTo(before, {}, 'sofa', 'speed', 2)).toEqual({ sofa: { hp: 80, speed: 2 } });
+    expect(turnTo(before, 'sofa', 'speed', 2)).toEqual({ sofa: { hp: 80, speed: 2 } });
     expect(before).toEqual({ sofa: { hp: 80 } });
+  });
+
+  it('goes from mark to mark with the buttons, wherever it starts', () => {
+    const angle = dialsOf('vacuum').find((d) => d.key === 'attack.suck.angle')!;
+    expect(angle.value).toBe(69.8);
+    expect([stepped(69.8, 1, angle), stepped(70, 1, angle), stepped(69.8, -1, angle), stepped(70, 10, angle)]).toEqual([70, 75, 65, 120]);
+    expect([stepped(angle.most, 1, angle), stepped(angle.least, -1, angle)]).toEqual([angle.most, angle.least]);
+  });
+
+  it('understands what people type', () => {
+    expect(['2.5', ' 2,5 ', '２．５', '0', '', 'abc', '1e999'].map(readNumber)).toEqual([2.5, 2.5, 2.5, 0, null, null, null]);
   });
 });
 
@@ -100,6 +114,20 @@ describe('newer published numbers', () => {
   });
 });
 
+describe('what is wrong with a file', () => {
+  it('is said in words, never in the words of the program', () => {
+    const file = (numbers: unknown) => JSON.stringify({ format: 'tuning', formatVersion: 1, name: 'x', numbers });
+    const said = (text: string) => readTuning(text).issues.map(inWords);
+    expect(said(file({ sofa: { speed: 99 } }))).toEqual(['沙發的「身體：走路速度」要在 0.5 到 6 之間。']);
+    expect(said(file({ sofa: { speed: '3' } }))).toEqual(['沙發的「身體：走路速度」要填數字。']);
+    expect(said(file({ sofa: { 'attack.active.dash': 5 } }))).toEqual(['沙發衝得太快：0.35 秒最多衝 3.66 公尺。請縮短距離，或把出招時間加長。']);
+    expect(said(file({ vacuum: { 'attack.grind.damage': 999 } }))).toEqual(['吸塵器的「攻擊・貼著磨：傷害」要在 0 到 100 之間。']);
+    for (const text of ['{', 'null', '[]', file({ sofa: 3 }), file(3), '{"format":"scene"}', file({ ghost: { hp: 1 } })]) {
+      for (const line of said(text)) expect(/^[^a-z]+$/i.test(line.replace(/「ghost.hp」/, '')), line).toBe(true);
+    }
+  });
+});
+
 describe('the file', () => {
   it('is always in the same order and is accepted by the game', () => {
     const a = toFile('x', { sofa: { speed: 2, hp: 80 }, shared: { sight: 5 } });
@@ -117,18 +145,54 @@ describe('measuring', () => {
     expect(attack!.damage).toBe(20);
     // 0.5 wind-up, 0.25 swing, 0.45 recovery.
     expect(attack!.lasts).toBeCloseTo(1.2, 1);
-    expect(attack!.again - attack!.lasts).toBeCloseTo(1.5, 1);
     expect(attack!.startsAfter).toBeGreaterThan(0.5);
+  });
+
+  it('knows when an attack can be used again', () => {
+    for (const [id, cooldown] of [
+      ['fridge', 1.5],
+      ['vacuum', 0],
+      ['sofa', 3],
+    ] as const) {
+      const rules = rulesFor({ [id]: { 'attack.cooldown': cooldown } });
+      const world = createWorld(empty, 1);
+      const me = makeBody(rules.kinds[id]!, 1, 5, 10, 0, 'floor', [1, 0], makeActor(rules.kinds[id]!));
+      world.bodies = [me];
+      const starts: number[] = [];
+      while (starts.length < 2) {
+        const before = me.actor!.action;
+        step(world, rules, new Map([[1, { mx: 0, my: 0, press: 'attack' }]]));
+        if (me.actor!.action && me.actor!.action !== before) starts.push(world.tick);
+      }
+      expect(measure(rules, id).attack!.again, id).toBeCloseTo((starts[1]! - starts[0]!) / world.hz, 5);
+    }
   });
 
   it('follows the numbers', () => {
     const before = measure(usual, 'sofa');
-    const after = measure(rulesFor({ sofa: { speed: 1.3, 'attack.active.dash': 1, 'attack.hit.damage': 5 } }), 'sofa');
+    const after = measure(rulesFor({ sofa: { speed: 1.3, 'attack.active.dash': 1.1, 'attack.hit.damage': 5 } }), 'sofa');
     expect(after.walk).toBeCloseTo(before.walk * 2, 0);
     expect(after.attack!.damage).toBe(5);
-    // The dash is 1.1 metres shorter; movement goes in steps of a tick.
     expect(before.attack!.reach - after.attack!.reach).toBeGreaterThan(1);
     expect(before.attack!.reach - after.attack!.reach).toBeLessThan(1.25);
+  });
+
+  it('finds what an attack hits farther off although it misses what is right in front', () => {
+    const { attack } = measure(rulesFor({ sofa: { 'attack.hit.grow': 0 } }), 'sofa');
+    expect(attack!.damage).toBe(20);
+    expect(attack!.reach).toBeGreaterThan(1.8);
+  });
+
+  it('is about ordinary furniture, not about the numbers of a pouf', () => {
+    const heavy = rulesFor({ pouf: { mass: 150, speed: 0.5, hp: 20 } });
+    expect(measure(heavy, 'vacuum')).toEqual(measure(usual, 'vacuum'));
+  });
+
+  it('knows from how near nobody gets away, which a longer wind-up makes smaller', () => {
+    const near = (windup: number) => measure(rulesFor({ fridge: { 'attack.windup.seconds': windup } }), 'fridge').attack!;
+    expect(near(0.2).inescapable).toBeCloseTo(near(0.2).reach, 1);
+    expect(near(0.5).inescapable).toBeLessThan(near(0.5).reach);
+    expect(near(0.8).inescapable).toBe(0);
   });
 
   it('knows what never hurts, and who is not broken within a minute', () => {
@@ -145,17 +209,22 @@ describe('measuring', () => {
 
 describe('hints about odd numbers', () => {
   const hints = (numbers: Numbers, owner = 'sofa') =>
-    odditiesOf(dialsOf(owner, numbers), measure(rulesFor(numbers), owner), 6, 100).map((o) => [o.keys[0], o.text.slice(0, 6)]);
+    odditiesOf(dialsOf(owner, numbers), measure(rulesFor(numbers), owner), { framed: 6, hp: 100, speed: 2.6, adult: 3.8 }).map((o) => [
+      o.keys[0],
+      o.text.slice(0, 6),
+    ]);
   it('are silent about the usual numbers', () => {
     for (const owner of ['vacuum', 'sofa', 'fridge', 'pouf']) expect(hints({}, owner), owner).toEqual([]);
   });
   it('point at the number that causes it', () => {
     expect(hints({ sofa: { 'attack.windup.seconds': 0.1 } })).toEqual([['attack.windup.seconds', '預備不到 0']]);
-    expect(hints({ sofa: { 'attack.hit.damage': 150 } })).toEqual([['attack.hit.damage', '用一次就能打']]);
+    expect(hints({ sofa: { 'attack.hit.damage': 100 } })).toEqual([['attack.hit.damage', '用一次就能打']]);
     expect(hints({ sofa: { sight: 2 } }).map(([key]) => key)).toEqual(['sight']);
     expect(hints({ sofa: { sight: 8 } }).map(([key]) => key)).toEqual(['sight']);
     expect(hints({ sofa: { 'attack.cooldown': 0 } }).map(([key]) => key)).toEqual(['attack.cooldown']);
     expect(hints({ sofa: { safeFall: 0.5 } }).map(([key]) => key)).toEqual(['safeFall']);
+    expect(hints({ sofa: { speed: 4 } }).map(([key]) => key)).toEqual(['speed']);
+    expect(hints({ vacuum: { 'attack.suck.pull': 3 } }, 'vacuum').map(([key]) => key)).toEqual(['attack.suck.pull']);
   });
   it('tell how much damage would save a hit', () => {
     expect(usesToBreak(20, 100)).toEqual({ uses: 5, fewerFrom: 25 });

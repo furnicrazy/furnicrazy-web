@@ -1,9 +1,10 @@
 import { computed, signal } from '@preact/signals';
 import { drawnHouse } from '../editor/drawn_house.ts';
-import { allowedValue, OWN, readyFurniture, usualSettings, type SettingValue } from 'furnicrazy-core/content';
+import { keepText } from '../kept.ts';
+import { allFurniture, allowedValue, OWN, usualSettings, type SettingValue } from 'furnicrazy-core/content';
 import { speaker } from '../audio/speaker.ts';
-import type { Farewell, LobbyPlayer, ServerMessage } from 'furnicrazy-core/protocol';
-import { Connection, type State } from '../net/connection.ts';
+import type { LobbyPlayer, ServerMessage } from 'furnicrazy-core/protocol';
+import { Connection, type End, type State } from '../net/connection.ts';
 import { loadBindings, rebind, saveBindings, usualBindings, type Action } from '../play/keys.ts';
 import { MatchClient } from '../play/match_client.ts';
 import { hasPlayed } from './newcomer.ts';
@@ -20,7 +21,7 @@ export interface Line {
 }
 
 export const connection = signal<State | null>(null);
-export const farewell = signal<Farewell | 'unreachable' | null>(null);
+export const farewell = signal<End | null>(null);
 export const room = signal<string | null>(null);
 export const you = signal(0);
 export const phase = signal<'lobby' | 'match' | 'results'>('lobby');
@@ -101,7 +102,7 @@ function receive(message: ServerMessage) {
 }
 
 export function enter(name: string, code?: string) {
-  localStorage.setItem('furnicrazy.name', name);
+  keepText('furnicrazy.name', name);
   farewell.value = null;
   lines.value = [];
   link = new Connection(name, code, {
@@ -114,21 +115,22 @@ export function enter(name: string, code?: string) {
   });
 }
 
-/** The draft of the back office is being tried out; afterwards it goes back there. */
-export const trying = signal(false);
-const TRY = /^#\/try\/(\w+)(?:\/(\w+))?$/;
+/** What was being tuned when somebody came to try the draft out; afterwards it goes back there. */
+export const trying = signal<string | null>(null);
+/** Which furniture, in which mode, and what was being tuned. */
+const TRY = /^#\/try\/(\w+)\/(\w+)\/(\w+)$/;
 /** Starts at once if the address asks for it. */
 export function tryIfAsked() {
-  const [, kind, mode] = TRY.exec(location.hash) ?? [];
-  if (!kind || !readyFurniture().includes(kind)) return;
-  trying.value = true;
+  const [, kind, mode, from] = TRY.exec(location.hash) ?? [];
+  if (!kind || !mode || !from || !allFurniture.some((f) => f.id === kind)) return;
+  trying.value = from;
   pick.value = kind;
-  practiceSettings.value = { ...usualSettings(), numbers: OWN, ...(mode && allowedValue('mode', mode) && { mode }) };
+  practiceSettings.value = { ...usualSettings(), numbers: OWN, ...(allowedValue('mode', mode) && { mode }) };
   practise();
 }
 
 export function leave() {
-  if (trying.value) return location.assign(`workshop.html#${pick.value}`);
+  if (trying.value) return location.assign(`workshop.html#${trying.value}`);
   link?.leave();
   reset();
 }

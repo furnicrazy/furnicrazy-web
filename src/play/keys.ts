@@ -1,3 +1,5 @@
+import { keep, recall } from '../kept.ts';
+
 /** Everything a player can do in a match. One key each, and the player may change all of them. */
 export type Action = 'up' | 'down' | 'left' | 'right' | 'attack' | 'skill' | 'jump' | 'use' | 'hide';
 export type Bindings = Record<Action, string>;
@@ -49,23 +51,12 @@ export const keyName = (code: string) => NAMES[code] ?? code.replace(/^(Key|Digi
 const STORE = 'furnicrazy.keys';
 export function loadBindings(): Bindings {
   const bindings = usualBindings();
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORE) ?? 'null');
-    if (saved && typeof saved === 'object') {
-      for (const { id } of ACTIONS) {
-        const code = (saved as Record<string, unknown>)[id];
-        if (typeof code === 'string') bindings[id] = code;
-      }
-    }
-  } catch {
-    // Storage may be blocked or damaged; the usual keys always work.
+  const saved = recall(STORE);
+  if (!saved || typeof saved !== 'object') return bindings;
+  for (const { id } of ACTIONS) {
+    const code = (saved as Record<string, unknown>)[id];
+    if (typeof code === 'string') bindings[id] = code;
   }
   return bindings;
 }
-export function saveBindings(bindings: Bindings) {
-  try {
-    localStorage.setItem(STORE, JSON.stringify(bindings));
-  } catch {
-    // Not kept for next time, but still in use now.
-  }
-}
+export const saveBindings = (bindings: Bindings) => keep(STORE, bindings);

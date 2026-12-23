@@ -1,4 +1,4 @@
-import { allFurniture, allNpcs, dialsOf, SHARED, tuningOwners, type DialValue, type Numbers } from 'furnicrazy-core/content';
+import { allFurniture, allNpcs, dialsOf, onlyChanges, SHARED, tuningOwners, type DialValue, type Numbers } from 'furnicrazy-core/content';
 
 /** Everything here works on plain copies: what is passed in stays as it is. */
 
@@ -21,11 +21,11 @@ export const restore = (draft: Numbers, published: Numbers, owner: string, key: 
 /** Gives up the number's own value, so that it follows the shared one or its file. */
 export const release = (draft: Numbers, owner: string, key: string) => put(draft, owner, key, undefined);
 
-/** Turns one number. Turned back to where it would be without the change, it counts as not changed at all. */
-export function turnTo(draft: Numbers, published: Numbers, owner: string, key: string, value: number): Numbers {
-  const untouched = restore(draft, published, owner, key);
-  const there = dialsOf(owner, untouched).find((d) => d.key === key)?.value;
-  return there === value ? untouched : put(draft, owner, key, value);
+/** Turns one number. Set to what it would be without a value of its own, it has none, and follows again. */
+export function turnTo(draft: Numbers, owner: string, key: string, value: number): Numbers {
+  const without = release(draft, owner, key);
+  const there = dialsOf(owner, without).find((d) => d.key === key)?.value;
+  return there === value ? without : put(draft, owner, key, value);
 }
 
 export interface Difference {
@@ -37,8 +37,12 @@ export interface Difference {
   followed: boolean;
   follows: boolean;
 }
-/** What somebody would notice who goes from one set of numbers to another. A number that only follows a changed shared one is not listed. */
-export function differences(before: Numbers, after: Numbers): Difference[] {
+/**
+ * What somebody would notice who goes from one set of numbers to another. A number that only follows a changed shared
+ * one is not listed, nor a value of its own that changes nothing.
+ */
+export function differences(earlier: Numbers, later: Numbers): Difference[] {
+  const [before, after] = [onlyChanges(earlier), onlyChanges(later)];
   return tuningOwners().flatMap((owner) => {
     const keys = new Set([...Object.keys(before[owner] ?? {}), ...Object.keys(after[owner] ?? {})]);
     if (keys.size === 0) return [];

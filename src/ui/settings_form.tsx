@@ -1,4 +1,4 @@
-import { computed } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { OWN, roomSettings, type RoomSetting, type SettingValue } from 'furnicrazy-core/content';
@@ -134,10 +134,18 @@ export function OwnHouse() {
     </Bring>
   );
 }
+/** The draft as it was when it was last brought from this page. */
+const sent = signal<string | null>(null);
 export function OwnNumbers() {
   const count = changes.value.length;
+  const file = draftFile(DRAFT_NAME);
+  const isIn = sent.value !== null && brought.value.numbers === DRAFT_NAME;
+  const own = {
+    label: isIn ? '我調的數值又改過了，重新帶入' : `用我調的數值（改了 ${count} 項）`,
+    text: () => (sent.value = file),
+  };
   return (
-    <Bring what="numbers" explain={inWords} own={count > 0 ? { label: `用我調的數值（改了 ${count} 項）`, text: () => draftFile(DRAFT_NAME) } : null}>
+    <Bring what="numbers" explain={inWords} own={count > 0 && !(isIn && sent.value === file) ? own : null}>
       <a href="workshop.html" target="_blank" rel="noreferrer">
         調傢俱的數值
       </a>

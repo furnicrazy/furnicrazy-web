@@ -1,10 +1,11 @@
 import { computed, signal } from '@preact/signals';
 import { drawnHouse } from '../editor/drawn_house.ts';
-import { keepText } from '../kept.ts';
+import { keepText, recallText } from '../kept.ts';
 import { allFurniture, allowedValue, OWN, usualSettings, type SettingValue } from 'furnicrazy-core/content';
 import { speaker } from '../audio/speaker.ts';
 import type { LobbyPlayer, ServerMessage } from 'furnicrazy-core/protocol';
 import { Connection, type End, type State } from '../net/connection.ts';
+import { ownSeat } from '../net/seats.ts';
 import { loadBindings, rebind, saveBindings, usualBindings, type Action } from '../play/keys.ts';
 import { MatchClient } from '../play/match_client.ts';
 import { hasPlayed } from './newcomer.ts';
@@ -61,6 +62,7 @@ const nameOf = (id: number) => (id === you.value ? '你' : (players.value.find((
 function receive(message: ServerMessage) {
   switch (message.t) {
     case 'welcome':
+      returning.value = false;
       room.value = message.room;
       you.value = message.you;
       history.replaceState(null, '', `#/r/${message.room}`);
@@ -101,18 +103,36 @@ function receive(message: ServerMessage) {
   }
 }
 
-export function enter(name: string, code?: string) {
+/** After these there is no such room any more. */
+const GONE: End[] = ['unknown_room', 'idle', 'restarting'];
+export function enter(name: string, code?: string, seat?: string) {
   keepText('furnicrazy.name', name);
   farewell.value = null;
   lines.value = [];
-  link = new Connection(name, code, {
+  link = new Connection(name, code, seat, {
     message: receive,
     state: (s) => (connection.value = s),
     closed(why) {
+      const address = location.hash;
       reset();
+      // Whoever has only lost the connection can go back with one press.
+      if (!GONE.includes(why)) history.replaceState(null, '', address);
       farewell.value = why;
     },
   });
+}
+
+export const codeInAddress = () => /^#\/r\/([^/]+)$/.exec(location.hash)?.[1]?.toUpperCase() ?? '';
+/** On its way back to its place in a room after the page was reloaded. */
+export const returning = signal(false);
+/** A page that was reloaded, or closed and opened again, goes straight back to its place. Another tab does not. */
+export async function returnToSeat() {
+  const code = codeInAddress();
+  if (!code) return;
+  returning.value = true;
+  const seat = await ownSeat(code);
+  if (seat) enter(recallText('furnicrazy.name') ?? '', code, seat);
+  else returning.value = false;
 }
 
 /** What was being tuned when somebody came to try the draft out; afterwards it goes back there. */
@@ -136,6 +156,7 @@ export function leave() {
 }
 function reset() {
   link = null;
+  returning.value = false;
   practice.value = null;
   match.value = null;
   over.value = null;

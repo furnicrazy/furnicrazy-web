@@ -7,7 +7,7 @@ import { Player } from '../play/player.ts';
 import { Practice } from '../play/practice.ts';
 import { HowTo } from './how_to.tsx';
 import { SettingsForm } from './settings_form.tsx';
-import { connection, enter, farewell, pick, practiceSettings, practise } from './store.ts';
+import { codeInAddress, connection, enter, farewell, pick, practiceSettings, practise, returning } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
 
 const REASONS: Record<End, string> = {
@@ -23,7 +23,6 @@ const REASONS: Record<End, string> = {
   updating: '伺服器正在更新，過幾分鐘再試。',
   unreachable: '連不上伺服器。檢查網路後再試一次。',
 };
-const codeInAddress = () => /^#\/r\/([^/]+)$/.exec(location.hash)?.[1]?.toUpperCase() ?? '';
 
 /** A house in which furniture wanders about by itself, behind the first page. */
 function Diorama() {
@@ -48,7 +47,7 @@ function Diorama() {
 export function Entry() {
   const [name, setName] = useState(recallText('furnicrazy.name') ?? '');
   const [code, setCode] = useState(codeInAddress());
-  const waiting = connection.value !== null;
+  const waiting = connection.value !== null || returning.value;
   const invited = ROOM_CODE.test(code);
   const go = (room?: string) => enter(name.trim(), room);
   return (
@@ -66,7 +65,7 @@ export function Entry() {
         {farewell.value && <p class="problem">{REASONS[farewell.value]}</p>}
         {waiting ? (
           <p class="waking" role="status">
-            正在叫醒伺服器，第一次可能要等一分鐘左右。
+            {returning.value ? '正在回到房間裡你的位置…' : '正在叫醒伺服器，第一次可能要等一分鐘左右。'}
           </p>
         ) : (
           <>

@@ -53,16 +53,18 @@ export class Connection {
   private tries = 0;
   private over = false;
 
-  constructor(name: string, room: string | undefined, on: Handlers) {
+  /** With a `seat` it goes back to that place; otherwise to a free one of this browser in the room, or a new one. */
+  constructor(name: string, room: string | undefined, seat: string | undefined, on: Handlers) {
     this.name = name;
     this.room = room;
+    this.seat = seat;
     this.on = on;
     on.state('waking');
     void this.begin();
   }
 
   private async begin() {
-    if (this.room) this.seat = await freeSeat(this.room);
+    if (this.room) this.seat ??= await freeSeat(this.room);
     const problem = await wake();
     if (problem) this.finish(problem);
     else this.open();

@@ -23,10 +23,19 @@ function hold(seat: string): Promise<boolean> {
   });
 }
 
-/** A seat in this room that no other tab is using; two tabs are two players. */
+/** A seat in this room that no other tab is using; two tabs are two players. From then on it is held by this page. */
 export async function freeSeat(room: string): Promise<string | undefined> {
   if (!navigator.locks) return kept().find((s) => s.room === room)?.seat;
   for (const s of kept()) if (s.room === room && (await hold(s.seat))) return s.seat;
+  return undefined;
+}
+/** Right after a reload, the page from before may still be letting go of its seat. */
+export async function ownSeat(room: string): Promise<string | undefined> {
+  for (let i = 0; i < 4 && kept().some((s) => s.room === room); i++) {
+    const seat = await freeSeat(room);
+    if (seat) return seat;
+    await new Promise((r) => setTimeout(r, 150));
+  }
   return undefined;
 }
 

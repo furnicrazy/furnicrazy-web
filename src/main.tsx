@@ -1,10 +1,11 @@
 import '@fontsource/huninn/400.css';
 import { render } from 'preact';
 import { App } from './ui/app.tsx';
-import { tryIfAsked } from './ui/store.ts';
+import { returnToSeat, tryIfAsked } from './ui/store.ts';
 import './ui/style.css';
 
 tryIfAsked();
+void returnToSeat();
 render(<App />, document.getElementById('app')!);
 
 // Lets browser tests look at the running match; left out of the published page.

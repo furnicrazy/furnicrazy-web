@@ -13,7 +13,7 @@ import {
   type SceneFile,
   type World,
 } from 'furnicrazy-core';
-import { classic, makeRules, objectRules, tuned, type Numbers } from 'furnicrazy-core/content';
+import { classic, dialsOf, makeRules, objectRules, tuned, type Numbers } from 'furnicrazy-core/content';
 
 /** What comes out of all the numbers together. Everything here is tried out with the rules of the game instead of computed. */
 export interface Strike {
@@ -82,10 +82,27 @@ const NOTICED = 0.05;
 /** To see what is coming, think, press a key, and have it reach the server takes about this long. */
 export const REACTION_SECONDS = 0.35;
 
+const bounds = new Map<string, Map<string, { least: number; most: number }>>();
+const boundsOf = (owner: string) => {
+  let found = bounds.get(owner);
+  if (!found) bounds.set(owner, (found = new Map(dialsOf(owner).map((d) => [d.key, d]))));
+  return found;
+};
+/** A draft may hold numbers that are not allowed until somebody mends them. Trying those out could take for ever. */
+const bounded = (numbers: Numbers): Numbers =>
+  Object.fromEntries(
+    Object.entries(numbers).map(([owner, values]) => {
+      const dials = boundsOf(owner);
+      const fit = ([key, v]: [string, number]) => [key, Math.min(dials.get(key)?.most ?? v, Math.max(dials.get(key)?.least ?? v, v))];
+      return [owner, Object.fromEntries(Object.entries(values).map(fit))];
+    }),
+  );
+
 /** The rules with `numbers`, for one or two on an empty floor: nobody wins. */
 export function rulesFor(numbers: Numbers): Rules {
-  const rules = makeRules(classic, numbers);
-  const { mass, speed, turn, stepUp, hp } = tuned(numbers, classic).shared;
+  const allowed = bounded(numbers);
+  const rules = makeRules(classic, allowed);
+  const { mass, speed, turn, stepUp, hp } = tuned(allowed, classic).shared;
   rules.kinds[ORDINARY] = { ...rules.kinds[BODY_OF]!, id: ORDINARY, mass, speed, turn, stepUp, hp };
   for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
   return rules;

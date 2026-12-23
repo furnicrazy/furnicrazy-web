@@ -233,6 +233,12 @@ describe('measuring', () => {
     expect(attack!.reach).toBeGreaterThan(1.8);
   });
 
+  it('comes to an end even with numbers that nobody may play with', () => {
+    const wild = { vacuum: { 'attack.suck.range': 1e9, 'attack.active.seconds': 1e9 }, shared: { speed: -5 } };
+    const mended = { vacuum: { 'attack.suck.range': 6, 'attack.active.seconds': 2 }, shared: { speed: 0.5 } };
+    expect(measure(rulesFor(wild), 'vacuum')).toEqual(measure(rulesFor(mended), 'vacuum'));
+  });
+
   it('is about ordinary furniture, not about the numbers of a pouf', () => {
     const heavy = rulesFor({ pouf: { mass: 150, speed: 0.5, hp: 20 } });
     expect(measure(heavy, 'vacuum')).toEqual(measure(usual, 'vacuum'));

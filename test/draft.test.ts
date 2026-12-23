@@ -156,6 +156,8 @@ describe('the draft', () => {
     expect(there.list()).toEqual([]);
     expect(readLink('#sofa')).toBeNull();
     expect(readLink('#draft?sofa.wings=2&ghost.hp=1&sofa.hp=abc&nonsense')).toEqual([]);
+    // Trying out how far such an attack goes would never end.
+    expect(readLink('#draft?vacuum.attack.suck.range=1e999&sofa.speed=-1&fridge.hp=1e9&pouf.hp=90')).toEqual([{ owner: 'pouf', key: 'hp', value: 90 }]);
   });
 
   it('is nothing for whoever has never changed anything', async () => {

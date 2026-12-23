@@ -7,13 +7,15 @@ const MARK = '#draft?';
 
 export const linkEnd = (list: Difference[]) => MARK + list.map(({ owner, dial: { key } }) => `${owner}.${key}=${draft.value[owner]?.[key] ?? ''}`).join('&');
 
-/** Null if there are none. What this version does not know is left out. */
+/** Null if there are none. Anybody can write an address, so what is unknown or out of bounds is left out. */
 export function readLink(end: string): Carried[] | null {
   if (!end.startsWith(MARK)) return null;
   return [...new URLSearchParams(end.slice(MARK.length))].flatMap(([name, text]) => {
     const [, owner, key] = /^(\w+)\.(.+)$/.exec(name) ?? [];
+    const dial = owner && dialsOf(owner).find((d) => d.key === key);
+    if (!dial) return [];
     const value = text === '' ? null : Number(text);
-    if (!owner || !key || Number.isNaN(value) || !dialsOf(owner).some((d) => d.key === key)) return [];
-    return [{ owner, key, value }];
+    if (value !== null && !(value >= dial.least && value <= dial.most)) return [];
+    return [{ owner, key: dial.key, value }];
   });
 }

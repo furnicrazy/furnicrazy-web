@@ -48,7 +48,8 @@ export async function readNewest(): Promise<void> {
   try {
     const response = await fetch(ADDRESS, { signal: AbortSignal.timeout(8000) });
     if (response.ok) take(await response.text());
-    else publishedProblem.value = null;
+    // Without a file, nothing has been published yet.
+    else publishedProblem.value = response.status === 404 ? [] : null;
   } catch {
     publishedProblem.value = null;
   }

@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { LIMITS } from 'furnicrazy-core/protocol';
+import { focus, lines, tell, type Line } from './store.ts';
+
+const Said = ({ line }: { line: Line }) => (
+  <li class={line.kind}>
+    {line.from && <b>{line.from}</b>}
+    {line.text}
+  </li>
+);
+
+/** `inMatch`: only the last few lines, and the field appears with Enter. */
+export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; canTalk?: boolean }) {
+  const [text, setText] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const open = !inMatch || focus.value === 'chat';
+  const shown = inMatch && !open ? lines.value.slice(-4) : lines.value;
+
+  useEffect(() => {
+    if (!inMatch || !canTalk) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && focus.value === 'match') {
+        e.preventDefault();
+        focus.value = 'chat';
+      }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [inMatch, canTalk]);
+  useEffect(() => {
+    if (inMatch && open) field.current?.focus();
+  }, [open]);
+  useEffect(() => {
+    list.current?.scrollTo(0, list.current.scrollHeight);
+  }, [lines.value, open]);
+
+  const back = () => {
+    setText('');
+    if (inMatch) focus.value = 'match';
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') return back();
+    // Enter also ends the choice of a character; some browsers only show that through the old key code.
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (text.trim()) tell.chat(text);
+    back();
+  };
+  return (
+    <section class={inMatch ? `chat in-match ${open ? 'open' : ''}` : 'chat'} aria-label="聊天">
+      <ul ref={list} aria-live="polite">
+        {shown.map((line) => (
+          <Said key={line.id} line={line} />
+        ))}
+      </ul>
+      {open && canTalk && (
+        <input
+          ref={field}
+          value={text}
+          maxLength={LIMITS.chatLength}
+          onInput={(e) => setText(e.currentTarget.value)}
+          onKeyDown={onKeyDown}
+          onBlur={() => inMatch && back()}
+          placeholder="說點什麼，按 Enter 送出"
+          aria-label="聊天內容"
+        />
+      )}
+    </section>
+  );
+}

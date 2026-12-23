@@ -1,0 +1,83 @@
+import type { Intent } from 'furnicrazy-core';
+import type { ClientMessage, ServerMessage } from 'furnicrazy-core/protocol';
+import { describe, expect, it } from 'vitest';
+import { MatchClient } from '../src/play/match_client.ts';
+import { Practice } from '../src/play/practice.ts';
+import { ACTIONS, rebind, usualBindings } from '../src/play/keys.ts';
+
+type Input = Extract<ClientMessage, { t: 'in' }>;
+
+/** A client whose messages take `ticks` ticks each way. */
+function delayed(ticks: number) {
+  const down: [at: number, message: ServerMessage][] = [];
+  const up: [at: number, message: Input][] = [];
+  let now = 0;
+  const practice = new Practice('pouf', (m) => down.push([now + ticks, structuredClone(m)]));
+  const first = down.shift()![1] as Extract<ServerMessage, { t: 'start' }>;
+  const client = new MatchClient(first, (m) => up.push([now + ticks, m]));
+  const run = (intent: Intent, each: () => void = () => {}) => {
+    now++;
+    while (up.length > 0 && up[0]![0] <= now) practice.input(up.shift()![1]);
+    practice.tick();
+    while (down.length > 0 && down[0]![0] <= now) {
+      const [, message] = down.shift()!;
+      if (message.t === 'snap') client.receive(message);
+    }
+    client.tick(intent);
+    client.frame(1 / 30, 1, () => 1);
+    each();
+  };
+  return { client, run, world: practice as unknown as { world: { bodies: { id: number; x: number; y: number }[] }; me: number } };
+}
+
+describe('own furniture', () => {
+  it('answers in the same tick, however slow the connection', () => {
+    const { client, run } = delayed(5);
+    for (let i = 0; i < 30; i++) run({ mx: 0, my: 0 });
+    const { x, y } = client.self!;
+    let moved = false;
+    for (const [mx, my] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      run({ mx, my });
+      moved ||= Math.hypot(client.self!.x - x, client.self!.y - y) > 0.03;
+    }
+    expect(moved).toBe(true);
+  });
+
+  it('ends up where the server has it', () => {
+    const { client, run, world } = delayed(4);
+    for (let i = 0; i < 90; i++) run({ mx: Math.sign(Math.sin(i / 9)), my: Math.sign(Math.cos(i / 13)) });
+    for (let i = 0; i < 15; i++) run({ mx: 0, my: 0 });
+    const real = world.world.bodies.find((b) => b.id === world.me);
+    if (!real) return; // beaten by one of the others
+    expect(Math.hypot(client.self!.x - real.x, client.self!.y - real.y)).toBeLessThan(0.05);
+  });
+
+  it('is drawn without leaps', () => {
+    const { client, run } = delayed(4);
+    let last: { x: number; y: number } | null = null;
+    let furthest = 0;
+    for (let i = 0; i < 15; i++) run({ mx: 0, my: 0 });
+    for (let i = 0; i < 200; i++) {
+      run({ mx: Math.sign(Math.sin(i / 20)), my: Math.sign(Math.cos(i / 31)) }, () => {
+        const { feet } = client.frame(0, 1, () => 1);
+        if (last) furthest = Math.max(furthest, Math.hypot(feet.x - last.x, feet.y - last.y));
+        last = feet;
+      });
+    }
+    expect(furthest).toBeLessThan(0.4);
+  });
+});
+
+describe('keys', () => {
+  it('change places, so that every action keeps one', () => {
+    const changed = rebind(usualBindings(), 'attack', 'KeyX');
+    expect([changed.attack, changed.skill]).toEqual(['KeyX', 'KeyZ']);
+    expect(new Set(Object.values(changed)).size).toBe(ACTIONS.length);
+    expect(rebind(changed, 'jump', 'Enter')).toEqual(changed);
+  });
+});

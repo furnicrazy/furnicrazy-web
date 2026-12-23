@@ -1,0 +1,143 @@
+import { computed, signal } from '@preact/signals';
+import type { Farewell, LobbyPlayer, ServerMessage } from 'furnicrazy-core/protocol';
+import { Connection, type State } from '../net/connection.ts';
+import { loadBindings, rebind, saveBindings, usualBindings, type Action } from '../play/keys.ts';
+import { MatchClient } from '../play/match_client.ts';
+import { Practice } from '../play/practice.ts';
+
+type Over = Extract<ServerMessage, { t: 'over' }>;
+export interface Line {
+  id: number;
+  from: string;
+  text: string;
+  kind: 'chat' | 'dead' | 'news';
+}
+
+export const connection = signal<State | null>(null);
+export const farewell = signal<Farewell | 'unreachable' | null>(null);
+export const room = signal<string | null>(null);
+export const you = signal(0);
+export const phase = signal<'lobby' | 'match' | 'results'>('lobby');
+export const players = signal<LobbyPlayer[]>([]);
+export const settings = signal<Record<string, number>>({});
+export const pick = signal('vacuum');
+export const match = signal<MatchClient | null>(null);
+export const practice = signal<Practice | null>(null);
+export const over = signal<Over['places'] | null>(null);
+export const lines = signal<Line[]>([]);
+export const left = signal<number | null>(null);
+export const bindings = signal(loadBindings());
+/** What takes the keys. */
+export const focus = signal<'match' | 'chat' | 'menu'>('match');
+
+export const isHost = computed(() => players.value.some((p) => p.id === you.value && p.host));
+export const screen = computed(() => {
+  if (match.value) return 'match';
+  if (over.value) return 'results';
+  if (room.value) return 'lobby';
+  return 'entry';
+});
+
+let link: Connection | null = null;
+let lineId = 0;
+const say = (line: Omit<Line, 'id'>) => (lines.value = [...lines.value, { ...line, id: ++lineId }].slice(-60));
+const nameOf = (id: number) => (id === you.value ? '你' : (players.value.find((p) => p.id === id)?.name ?? '有人'));
+
+function receive(message: ServerMessage) {
+  switch (message.t) {
+    case 'welcome':
+      room.value = message.room;
+      you.value = message.you;
+      history.replaceState(null, '', `#/r/${message.room}`);
+      return;
+    case 'room':
+      phase.value = message.phase;
+      players.value = message.players;
+      settings.value = message.settings;
+      pick.value = message.pick;
+      if (message.phase !== 'match') match.value = null;
+      if (message.phase === 'lobby') over.value = null;
+      return;
+    case 'start':
+      over.value = null;
+      left.value = null;
+      focus.value = 'match';
+      match.value = new MatchClient(message, (input) => link?.send(input));
+      return;
+    case 'snap':
+      return match.value?.receive(message);
+    case 'out':
+      left.value = message.left;
+      say({ from: '', text: `${nameOf(message.player)}被打壞了，剩下 ${message.left} 個`, kind: 'news' });
+      return;
+    case 'over':
+      over.value = message.places;
+      match.value = null;
+      return;
+    case 'chat':
+      say({ from: message.from, text: message.text, kind: message.dead ? 'dead' : 'chat' });
+      return;
+    case 'bye':
+      return;
+  }
+}
+
+export function enter(name: string, code?: string) {
+  localStorage.setItem('furnicrazy.name', name);
+  farewell.value = null;
+  lines.value = [];
+  link = new Connection(name, code, {
+    message: receive,
+    state: (s) => (connection.value = s),
+    closed(why) {
+      leave();
+      farewell.value = why;
+    },
+  });
+}
+
+export function leave() {
+  link?.close();
+  link = null;
+  practice.value = null;
+  match.value = null;
+  over.value = null;
+  room.value = null;
+  connection.value = null;
+  players.value = [];
+  history.replaceState(null, '', '#/');
+}
+
+export function practise() {
+  farewell.value = null;
+  lines.value = [];
+  left.value = null;
+  you.value = 0;
+  let client: MatchClient | null = null;
+  const local: Practice = new Practice(pick.value, (message) => {
+    if (message.t === 'start') client = new MatchClient(message, (input) => local.input(input));
+    else if (message.t === 'snap') client!.receive(message);
+    else receive(message);
+  });
+  focus.value = 'match';
+  practice.value = local;
+  match.value = client;
+}
+
+export const tell = {
+  pick: (kind: string) => (room.value ? link?.send({ t: 'pick', kind }) : void (pick.value = kind)),
+  ready: (on: boolean) => link?.send({ t: 'ready', on }),
+  setting: (id: string, value: number) => link?.send({ t: 'setting', id, value }),
+  start: () => link?.send({ t: 'start' }),
+  lobby: () => link?.send({ t: 'lobby' }),
+  chat: (text: string) => link?.send({ t: 'chat', text }),
+};
+
+export function bindKey(action: Action, code: string) {
+  bindings.value = rebind(bindings.value, action, code);
+  saveBindings(bindings.value);
+}
+export function resetKeys() {
+  bindings.value = usualBindings();
+  saveBindings(bindings.value);
+}

@@ -1,0 +1,303 @@
+import {
+  blockersFor,
+  canSee,
+  compileScene,
+  createWorld,
+  eyeOf,
+  facingToStep,
+  makeBody,
+  outlineOf,
+  panelOf,
+  sceneSchema,
+  stepToFacing,
+  step,
+  toTicks,
+  type Body,
+  type Intent,
+  type Rules,
+  type Scene,
+  type World,
+} from 'furnicrazy-core';
+import { makeRules, objectRules } from 'furnicrazy-core/content';
+import type { ClientMessage, ServerMessage, Snapshot, WireBody } from 'furnicrazy-core/protocol';
+import type { Drawn, Frame } from '../render/frame.ts';
+import { mainColour } from '../render/looks.ts';
+
+type Start = Extract<ServerMessage, { t: 'start' }>;
+type Input = Extract<ClientMessage, { t: 'in' }>;
+
+/** Others are shown this far in the past, so that there is always a later position to move towards. */
+const DELAY_SECONDS = 0.12;
+const FADE_SECONDS = 0.15;
+/** Inputs without an answer that are still replayed; beyond that the connection is as good as gone. */
+const MOST_PENDING = 45;
+/** A correction of more than this many metres is shown at once instead of smoothly. */
+const JUMP = 1.2;
+const FREE_CAMERA_SPEED = 7;
+
+interface Track {
+  id: number;
+  samples: { tick: number; body: WireBody }[];
+  since: number;
+  lostAt: number | null;
+  stride: number;
+  last: { x: number; y: number } | null;
+}
+
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+
+/**
+ * One match as this player knows it. Own furniture answers at once: the same rules run here on the inputs the server
+ * has not confirmed yet. Everything else is shown as the server told it, a moment late.
+ */
+export class MatchClient {
+  readonly scene: Scene;
+  readonly rules: Rules;
+  /** Holds the fixed house, own furniture, and what is in sight of others. */
+  private readonly world: World;
+  private readonly send: (message: Input) => void;
+  private readonly start: Start;
+  private readonly tracks = new Map<number, Track>();
+  private me: Body | null = null;
+  private before = { x: 0, y: 0, z: 0 };
+  private slip = { x: 0, y: 0, z: 0 };
+  private stride = 0;
+  private pending: Input[] = [];
+  private seq = 0;
+  private latest: Snapshot | null = null;
+  private shownTick = 0;
+  private seconds = 0;
+  private roaming = { x: 0, y: 0, z: 0 };
+  private wish: Intent = { mx: 0, my: 0 };
+
+  constructor(start: Start, send: (message: Input) => void) {
+    this.start = start;
+    this.send = send;
+    const rules = makeRules();
+    // Who has won is for the server to say; here only one player is known at all.
+    for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
+    this.rules = rules;
+    this.scene = compileScene(sceneSchema.parse(start.scene), objectRules);
+    this.world = createWorld(this.scene, 0);
+    this.world.hz = start.hz;
+    this.roaming = { x: this.scene.size[0] / 2, y: this.scene.size[1] / 2, z: 0 };
+  }
+
+  get ready() {
+    return this.latest !== null;
+  }
+  /** Own furniture as predicted, or null once it is broken. */
+  get self() {
+    return this.me;
+  }
+  get hz() {
+    return this.start.hz;
+  }
+
+  receive(snapshot: Snapshot) {
+    this.latest = snapshot;
+    for (const body of snapshot.on) this.note(body, snapshot.tick);
+    for (const id of snapshot.off) {
+      const track = this.tracks.get(id);
+      if (track) track.lostAt = this.seconds;
+    }
+    this.pending = this.pending.filter((i) => i.seq > snapshot.ack).slice(-MOST_PENDING);
+    this.predictAgain(snapshot);
+  }
+
+  private note(body: WireBody, tick: number) {
+    let track = this.tracks.get(body.id);
+    if (!track || track.lostAt !== null) {
+      track = { id: body.id, samples: [], since: this.seconds, lostAt: null, stride: 0, last: null };
+      this.tracks.set(body.id, track);
+    }
+    // Only changes are sent. If it had been standing still, it stood still until just before this one.
+    const last = track.samples.at(-1);
+    const previous = tick - this.start.ticksPerSnapshot;
+    if (last && last.tick < previous) track.samples.push({ tick: previous, body: { ...last.body } });
+    track.samples.push({ tick, body });
+    if (track.samples.length > 12) track.samples.shift();
+  }
+
+  /** Takes over what the server says and runs the unanswered inputs on top of it. */
+  private predictAgain(snapshot: Snapshot) {
+    const old = this.me && { x: this.me.x, y: this.me.y, z: this.me.z };
+    for (const [id, open] of snapshot.movers) {
+      const mover = this.world.movers.find((m) => m.id === id);
+      if (!mover) continue;
+      mover.open = open;
+      const panel = panelOf(this.world, mover);
+      panel.x = mover.homeX + mover.travelX * open;
+      panel.y = mover.homeY + mover.travelY * open;
+    }
+    if (this.me && !snapshot.me) this.roaming = { x: this.me.x, y: this.me.y, z: this.me.z };
+    this.me = snapshot.me && structuredClone(snapshot.me);
+    this.world.tick = snapshot.tick;
+    this.world.bodies = [...this.tracks.values()].filter((t) => t.lostAt === null).map((t) => this.standIn(t));
+    if (!this.me) return;
+    this.world.bodies.push(this.me);
+    for (const input of this.pending) this.runStep(input);
+    if (!old) {
+      this.before = { x: this.me.x, y: this.me.y, z: this.me.z };
+      return;
+    }
+    const off = { x: old.x - this.me.x, y: old.y - this.me.y, z: old.z - this.me.z };
+    this.before = { x: this.before.x - off.x, y: this.before.y - off.y, z: this.before.z - off.z };
+    this.slip = { x: this.slip.x + off.x, y: this.slip.y + off.y, z: this.slip.z + off.z };
+    if (Math.hypot(this.slip.x, this.slip.y) > JUMP) this.slip = { x: 0, y: 0, z: 0 };
+  }
+
+  /** Others take part in the prediction as things that can be pushed. */
+  private standIn(track: Track): Body {
+    const { kind, x, y, z, facing } = track.samples.at(-1)!.body;
+    return makeBody(this.rules.kinds[kind]!, track.id, x, y, z, 'unknown', stepToFacing(facing), null);
+  }
+
+  private runStep({ mx, my, press }: Intent) {
+    step(this.world, this.rules, new Map([[this.me!.id, press ? { mx, my, press } : { mx, my }]]));
+  }
+
+  /** One tick of the player's own time. */
+  tick(intent: Intent) {
+    this.wish = intent;
+    if (!this.me || !this.latest) return;
+    const input: Input = { t: 'in', seq: ++this.seq, ...intent };
+    this.send(input);
+    this.pending.push(input);
+    this.before = { x: this.me.x, y: this.me.y, z: this.me.z };
+    this.runStep(intent);
+    const { actor, x, y } = this.me;
+    this.stride = !actor || actor.hidden ? 0 : this.stride + Math.hypot(x - this.before.x, y - this.before.y);
+  }
+
+  /** What to draw now. `part` is how much of the current tick has passed. */
+  frame(seconds: number, part: number, bodyLight: (distance: number) => number): Frame {
+    this.seconds += seconds;
+    this.follow(seconds);
+    const settle = Math.exp(-seconds * 10);
+    this.slip = { x: this.slip.x * settle, y: this.slip.y * settle, z: this.slip.z * settle };
+
+    const me = this.me;
+    const at = me
+      ? {
+          x: mix(this.before.x, me.x, part) + this.slip.x,
+          y: mix(this.before.y, me.y, part) + this.slip.y,
+          z: mix(this.before.z, me.z, part) + this.slip.z,
+        }
+      : this.roam(seconds);
+    const lightAt = (x: number, y: number) => (me ? bodyLight(Math.hypot(x - at.x, y - at.y)) : 1);
+    const bodies = this.others(lightAt);
+    if (me) bodies.push(this.ownDrawn(me, at));
+    for (const d of this.latest?.debris ?? []) {
+      const [ux, uy] = stepToFacing(d.facing);
+      bodies.push({ key: `debris:${d.x},${d.y}`, look: 'shards', x: d.x, y: d.y, z: d.z, ux, uy, light: lightAt(d.x, d.y), tint: mainColour(d.kind) });
+    }
+    const movers = new Map(this.world.movers.map((m) => [m.id, m.open]));
+    return { feet: at, sight: me && this.sightFrom(me, at), bodies, movers };
+  }
+
+  /** Keeps the time at which others are shown steadily behind the newest snapshot. */
+  private follow(seconds: number) {
+    if (!this.latest) return;
+    const target = this.latest.tick - DELAY_SECONDS * this.hz;
+    const gap = target - this.shownTick;
+    if (Math.abs(gap) > this.hz / 2) this.shownTick = target;
+    else this.shownTick += seconds * this.hz + (gap + this.start.ticksPerSnapshot / 2) * Math.min(1, seconds * 4);
+  }
+
+  /** Whoever is out moves the picture with the same keys. */
+  private roam(seconds: number) {
+    const [width, depth] = this.scene.size;
+    this.roaming.x = Math.min(width, Math.max(0, this.roaming.x + this.wish.mx * FREE_CAMERA_SPEED * seconds));
+    this.roaming.y = Math.min(depth, Math.max(0, this.roaming.y + this.wish.my * FREE_CAMERA_SPEED * seconds));
+    return { ...this.roaming };
+  }
+
+  private sightFrom(me: Body, at: { x: number; y: number; z: number }): Frame['sight'] {
+    const { world, rules } = this;
+    const eye = eyeOf({ ...me, ...at }, rules.kinds[me.kind]!);
+    const outlines = world.bodies.filter((b) => b !== me).map(outlineOf);
+    const known = blockersFor(world, rules, me, eye, outlines);
+    const solids = new Map(world.solids.map((s) => [s.id, s]));
+    const range = rules.mode.sightRadius;
+    const seenSolids = new Map<string, boolean>();
+    for (const s of world.solids) {
+      if (!s.blocksSight || Math.hypot(s.x - eye.x, s.y - eye.y) > range * 3) continue;
+      seenSolids.set(s.id, canSee(eye, range, { ...s, key: s.id }, known));
+    }
+    const blockers = known.map((b) => ({ ...b, stand: solids.get(b.key)?.stand ?? false, loose: !solids.has(b.key) }));
+    return { eye, blockers, seenSolids };
+  }
+
+  private others(lightAt: (x: number, y: number) => number): Drawn[] {
+    const list: Drawn[] = [];
+    for (const [id, track] of this.tracks) {
+      if (track.lostAt !== null && this.seconds - track.lostAt > FADE_SECONDS) {
+        this.tracks.delete(id);
+        continue;
+      }
+      const drawn = this.drawnTrack(track);
+      const come = Math.min(1, (this.seconds - track.since) / FADE_SECONDS);
+      const gone = track.lostAt === null ? 1 : 1 - (this.seconds - track.lostAt) / FADE_SECONDS;
+      drawn.light = lightAt(drawn.x, drawn.y) * come * Math.max(0, gone);
+      list.push(drawn);
+    }
+    return list;
+  }
+
+  private drawnTrack(track: Track): Drawn {
+    const { samples } = track;
+    while (samples.length > 2 && samples[1]!.tick <= this.shownTick) samples.shift();
+    const a = samples[0]!;
+    const b = samples[1] ?? a;
+    const k = b.tick === a.tick ? 1 : Math.min(1, Math.max(0, (this.shownTick - a.tick) / (b.tick - a.tick)));
+    const now = this.shownTick >= b.tick ? b : a;
+    const later = Math.max(0, this.shownTick - now.tick) / this.hz;
+    const x = mix(a.body.x, b.body.x, k);
+    const y = mix(a.body.y, b.body.y, k);
+    const [ax, ay] = stepToFacing(a.body.facing);
+    const [bx, by] = stepToFacing(b.body.facing);
+    if (track.last && now.body.alive) track.stride += Math.hypot(x - track.last.x, y - track.last.y);
+    track.last = { x, y };
+    const { alive, struck, kind } = now.body;
+    return {
+      key: `body:${track.id}`,
+      look: kind,
+      x,
+      y,
+      z: mix(a.body.z, b.body.z, k),
+      ux: mix(ax, bx, k),
+      uy: mix(ay, by, k),
+      struck: struck === undefined ? undefined : struck + later,
+      alive: alive && { since: alive.since + later, moving: alive.moving, stride: track.stride, action: alive.action && this.motionOf(alive.action, later) },
+      light: 1,
+    };
+  }
+
+  private motionOf(action: { id: string; phase: number; progress: number }, later: number) {
+    const def = this.rules.actions[action.id];
+    if (!def || action.id === 'door.slide') return undefined;
+    const length = def.phases[action.phase]?.seconds ?? 1;
+    const at = action.phase + Math.min(1, action.progress + later / length);
+    // The clip for hiding spends its first half with open eyes.
+    return action.id === 'hide' ? { motion: 'hide', at: at * 2 } : { motion: action.id.split('.').at(-1)!, at };
+  }
+
+  private ownDrawn(me: Body, at: { x: number; y: number; z: number }): Drawn {
+    const actor = me.actor!;
+    const running = actor.action;
+    const [ux, uy] = stepToFacing(facingToStep(me.ux, me.uy));
+    const struck = (this.world.tick - me.hitTick) / this.hz;
+    const drawn: Drawn = { key: 'me', look: me.kind, ...at, ux, uy, light: 1, struck: struck < 0.5 ? struck : undefined };
+    if (actor.hidden) return drawn;
+    const phase = running && this.rules.actions[running.id]!.phases[running.phase]!;
+    drawn.alive = {
+      since: (this.world.tick - actor.revealedTick) / this.hz,
+      moving: Math.hypot(me.x - this.before.x, me.y - this.before.y) > 1e-4,
+      stride: this.stride,
+      action:
+        running && phase ? this.motionOf({ id: running.id, phase: running.phase, progress: running.ticks / toTicks(this.world, phase.seconds) }, 0) : undefined,
+    };
+    return drawn;
+  }
+}

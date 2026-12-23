@@ -39,16 +39,17 @@ export interface Difference {
 }
 /**
  * What somebody would notice who goes from one set of numbers to another. A number that only follows a changed shared
- * one is not listed, nor a value of its own that changes nothing.
+ * one is not listed, nor a value of its own that changes nothing or is the same in both.
  */
 export function differences(earlier: Numbers, later: Numbers): Difference[] {
   const [before, after] = [onlyChanges(earlier), onlyChanges(later)];
+  const isKept = (owner: string, key: string) => valueOf(earlier, owner, key) !== undefined && valueOf(earlier, owner, key) === valueOf(later, owner, key);
   return tuningOwners().flatMap((owner) => {
     const keys = new Set([...Object.keys(before[owner] ?? {}), ...Object.keys(after[owner] ?? {})]);
     if (keys.size === 0) return [];
     const was = new Map(dialsOf(owner, before).map((d) => [d.key, d]));
     return dialsOf(owner, after)
-      .filter((d) => keys.has(d.key) && valueOf(before, owner, d.key) !== valueOf(after, owner, d.key))
+      .filter((d) => keys.has(d.key) && valueOf(before, owner, d.key) !== valueOf(after, owner, d.key) && !isKept(owner, d.key))
       .map((dial) => ({ owner, dial, from: was.get(dial.key)!.value, to: dial.value, followed: was.get(dial.key)!.follows, follows: dial.follows }));
   });
 }
@@ -68,6 +69,15 @@ export function rebase(draft: Numbers, basedOn: Numbers, published: Numbers): { 
     }
   }
   return { numbers, clashes };
+}
+
+/** The draft as it is to be published: without values that change nothing, unless they were published on purpose. */
+export function toPublish(draft: Numbers, published: Numbers): Numbers {
+  let kept = onlyChanges(draft);
+  for (const [owner, values] of Object.entries(draft)) {
+    for (const [key, v] of Object.entries(values)) if (valueOf(published, owner, key) === v) kept = put(kept, owner, key, v);
+  }
+  return kept;
 }
 
 /** The file that is published or kept: always in the same order, so that two versions can be compared line by line. */

@@ -101,6 +101,63 @@ describe('the draft', () => {
     expect(page.list()).toEqual(['sofa.hp 100→150']);
   });
 
+  it('can still be undone after it was published, one step at a time', async () => {
+    const page = await load();
+    page.turn('sofa', 'hp', 150);
+    page.turn('pouf', 'hp', 80);
+    page.publish({ sofa: { hp: 150 }, pouf: { hp: 80 } });
+    expect(page.list()).toEqual([]);
+    page.undo();
+    expect(page.list()).toEqual(['pouf.hp 80→100']);
+    page.undo();
+    expect(page.list()).toEqual(['sofa.hp 150→100', 'pouf.hp 80→100']);
+    expect(page.canUndo.value).toBe(false);
+    page.redo();
+    page.redo();
+    expect(page.list()).toEqual([]);
+  });
+
+  it('passes over steps that would change nothing any more', async () => {
+    const page = await load();
+    page.turn('sofa', 'hp', 150);
+    page.turn('pouf', 'hp', 80);
+    // Somebody else has gone back with the pouf in the meantime.
+    local.setItem('furnicrazy.tuning', JSON.stringify({ numbers: { sofa: { hp: 150 } }, basedOn: {} }));
+    for (const heard of listeners) heard({ key: 'furnicrazy.tuning' });
+    page.undo();
+    expect(page.list()).toEqual(['sofa.hp 100→150', 'pouf.hp 100→80']);
+    page.undo();
+    page.undo();
+    expect(page.list()).toEqual([]);
+  });
+
+  it('goes to another device in an address, and is a change like any other there', async () => {
+    const page = await load();
+    page.publish({ fridge: { hp: 90 }, sofa: { speed: 2 } });
+    page.turn('vacuum', 'attack.grind.range', 1.25);
+    page.turn('fridge', 'hp', 140);
+    page.follow('sofa', 'speed');
+    const { linkEnd, readLink } = await import('../src/tuning/link.ts');
+    const end = linkEnd(page.changes.value);
+    expect(end).toBe('#draft?vacuum.attack.grind.range=1.25&sofa.speed=&fridge.hp=140');
+    const wanted = page.list();
+
+    local = new Store();
+    tab = new Store();
+    vi.stubGlobal('localStorage', local);
+    vi.stubGlobal('sessionStorage', tab);
+    const there = await load();
+    there.publish({ fridge: { hp: 90 }, sofa: { speed: 2 } });
+    const carried = (await import('../src/tuning/link.ts')).readLink(end)!;
+    expect(there.changedBy(carried).map((d) => d.dial.key)).toEqual(['attack.grind.range', 'speed', 'hp']);
+    there.carry(carried);
+    expect(there.list()).toEqual(wanted);
+    there.undo();
+    expect(there.list()).toEqual([]);
+    expect(readLink('#sofa')).toBeNull();
+    expect(readLink('#draft?sofa.wings=2&ghost.hp=1&sofa.hp=abc&nonsense')).toEqual([]);
+  });
+
   it('is nothing for whoever has never changed anything', async () => {
     const page = await load();
     page.publish({ sofa: { hp: 80 } });
@@ -136,6 +193,32 @@ describe('the published numbers', () => {
     await readNewest();
     expect(again.published.value).toEqual({ sofa: { hp: 95 } });
     vi.useRealTimers();
+  });
+
+  it('are those before a mistake, and every version tells what it changed', async () => {
+    const commits = ['c3', 'c2', 'c1'].map((sha, i) => ({
+      sha,
+      commit: { message: i === 1 ? 'slower' : 'Update tuning.json', committer: { date: '2027-01-01T00:00:00Z' } },
+    }));
+    const files: Record<string, string> = {
+      c3: `${file({ sofa: { hp: 90 } })} and the rest of what stood there`,
+      c2: JSON.stringify({ ...JSON.parse(file({ sofa: { hp: 80, wings: 2 } })) }),
+      c1: file({}),
+    };
+    vi.stubGlobal('fetch', async (address: string) => new Response(address.includes('/commits?') ? JSON.stringify(commits) : files[address.split('/')[5]!]!));
+    const page = await load();
+    const { publishedProblem } = await import('../src/tuning/published.ts');
+    const { catchUp, readFiles, editionOf } = await import('../src/tuning/history.ts');
+    const list = await catchUp();
+    expect(page.published.value).toEqual({ sofa: { hp: 80 } });
+    expect(publishedProblem.value).toEqual(['the file is not valid JSON']);
+    expect(list.map((r) => r.note)).toEqual(['', 'slower', '']);
+    await readFiles(list);
+    expect(list.map((r) => editionOf(r))).toEqual([
+      { numbers: null, isGood: false, lost: 0 },
+      { numbers: { sofa: { hp: 80 } }, isGood: true, lost: 1 },
+      { numbers: {}, isGood: true, lost: 0 },
+    ]);
   });
 
   it('stay as they are when the file has a mistake, and it is told', async () => {

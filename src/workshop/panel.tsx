@@ -1,9 +1,11 @@
 import { signal } from '@preact/signals';
 import { Fragment } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { dialsOf, fullName, SHARED, type DialValue } from 'furnicrazy-core/content';
+import { dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
+import { inTab, keepText, recallText } from '../kept.ts';
 import { ownerName } from '../tuning/change.ts';
 import { changes, draft, putAllBack } from '../tuning/draft.ts';
+import { matches } from '../tuning/find.ts';
 import type { Bench } from './bench.ts';
 import { DialRow } from './dial_row.tsx';
 import { changedOf, demonstrationOf, dials, isFurniture, lookAt, mistakeOf, oddities, owner, publishedDials, sharedDials, show, turnedOf } from './state.ts';
@@ -22,21 +24,30 @@ const folded = signal<ReadonlySet<string>>(new Set());
 const opened = signal<ReadonlySet<string>>(new Set());
 const search = signal('');
 const onlyChanged = signal(false);
-/** The list scrolls to this number once. */
-const wanted = signal<string | null>(null);
+/** The list scrolls to this number once, and puts the cursor there if somebody asked for it. */
+const wanted = signal<{ key: string; focus: boolean } | null>(null);
 
 const without = (set: ReadonlySet<string>, name: string) => new Set([...set].filter((n) => n !== name));
-/** Goes to one number, whatever hides it now. */
-export function goTo(id: string, key: string) {
+/** Takes away whatever hides a number now. */
+function reveal(id: string, key: string, focus: boolean) {
   const dial = dialsOf(id).find((d) => d.key === key);
-  if (!dial) return show(id);
+  if (!dial) return;
   search.value = '';
   onlyChanged.value = false;
   folded.value = without(folded.value, dial.group);
   if (dial.rare) opened.value = new Set([...opened.value, dial.group]);
-  wanted.value = key;
+  wanted.value = { key, focus };
+}
+/** Goes to one number. */
+export function goTo(id: string, key: string) {
+  reveal(id, key, true);
   show(id);
 }
+
+const LAST = 'furnicrazy.tuning.last';
+const [lastOwner, lastKey] = (recallText(LAST, inTab) ?? '').split('/');
+// Back from a match, or after a reload, it goes on where it stopped. Without the cursor, or the keyboard of a phone would open.
+if (lastKey && lastOwner === owner.peek()) reveal(lastOwner, lastKey, false);
 
 /** After a change has settled, the furniture shows what it did. */
 const SHOW_AFTER_MS = 420;
@@ -108,20 +119,22 @@ export function Panel({ bench }: { bench: { current: Bench | null } }) {
   const timer = useRef(0);
   const needle = search.value.trim();
   const turned = turnedOf(id);
-  const found = list.filter((d) => (!onlyChanged.value || turned.has(d.key)) && (needle === '' || `${fullName(d)}${d.about ?? ''}`.includes(needle)));
+  const found = list.filter((d) => (!onlyChanged.value || turned.has(d.key)) && (needle === '' || matches(d, needle)));
   const groups = [...new Set(found.map((d) => d.group))].toSorted(byGroup);
   const missing = isFurniture(id) && needle === '' && !onlyChanged.value ? MADE_LATER.filter((g) => !list.some((d) => d.group === g)) : [];
 
   useEffect(() => {
     if (!wanted.value) return;
-    const row = box.current?.querySelector(`[data-key="${CSS.escape(wanted.value)}"]`);
+    const { key, focus } = wanted.value;
+    const row = box.current?.querySelector(`[data-key="${CSS.escape(key)}"]`);
     row?.scrollIntoView({ block: 'center' });
-    row?.querySelector<HTMLInputElement>('input[type=text]')?.focus({ preventScroll: true });
+    if (focus) row?.querySelector<HTMLInputElement>('input[type=text]')?.focus({ preventScroll: true });
     wanted.value = null;
   });
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const onTurn = (d: DialValue) => {
+    keepText(LAST, `${id}/${d.key}`, inTab);
     lookAt(d);
     clearTimeout(timer.current);
     const move = demonstrationOf(d);

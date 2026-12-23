@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'preact/hooks';
-import { dialsOf, type DialValue } from 'furnicrazy-core/content';
+import { dialsOf, played, type DialValue } from 'furnicrazy-core/content';
 import { release } from '../tuning/change.ts';
 import { draft, follow, putBack } from '../tuning/draft.ts';
 import { published } from '../tuning/published.ts';
@@ -88,6 +88,8 @@ export function DialRow({ owner, dial, before, changed, odd, onTurn }: Props) {
   const typing = useTyping(owner, dial, onTurn);
   const { least, most, step, unit } = dial;
   const wrong = typing.problem ?? mistakeOf(owner, dial.key);
+  const isPlayedInTicks = dial.key.endsWith('.seconds');
+  const inGame = played(dial.value).toFixed(2);
   return (
     <div class={changed ? 'dial changed' : 'dial'} data-key={dial.key}>
       <label for={id}>
@@ -135,6 +137,7 @@ export function DialRow({ owner, dial, before, changed, odd, onTurn }: Props) {
       <p class="about" id={`${id}-about`}>
         {dial.about && <span>{dial.about}</span>}
         {dial.follows && !changed && dial.value !== before.value && <span>跟著共用一起變了，正式的是 {digits(before.value)}</span>}
+        {changed && isPlayedInTicks && inGame !== dial.value.toFixed(2) && <span>遊戲裡是 {digits(Number(inGame))} 秒</span>}
         <WaysBack owner={owner} dial={dial} before={before} changed={changed} />
       </p>
       {wrong && (

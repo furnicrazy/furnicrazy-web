@@ -43,6 +43,12 @@ async function wake(): Promise<End | null> {
   return 'unreachable';
 }
 
+/** The mark of the numbers that the game server uses now; undefined if it does not tell. Wakes it if need be. */
+export async function markOnServer(): Promise<string | undefined> {
+  const response = await fetch(new URL('/health', server), { cache: 'no-store', signal: AbortSignal.timeout(WAKING_SECONDS * 1000) });
+  return ((await response.json()) as { numbers?: string }).numbers;
+}
+
 /** Keeps one place in one room, through reloads and short losses of the connection. */
 export class Connection {
   private socket: WebSocket | null = null;

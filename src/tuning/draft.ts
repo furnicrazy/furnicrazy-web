@@ -1,7 +1,7 @@
 import { computed, effect, signal } from '@preact/signals';
-import { known, onlyChanges, readTuning, type Numbers } from 'furnicrazy-core/content';
+import { known, readTuning, type Numbers } from 'furnicrazy-core/content';
 import { inTab, keep, recall } from '../kept.ts';
-import { differences, rebase, release, restore, toFile, turnTo } from './change.ts';
+import { differences, rebase, release, restore, toFile, toPublish, turnTo } from './change.ts';
 import { published } from './published.ts';
 
 /** What a room calls the numbers that somebody is tuning. */
@@ -18,6 +18,11 @@ interface State {
   numbers: Numbers;
   /** The published numbers it started from. */
   basedOn: Numbers;
+}
+/** One thing that was done. */
+interface Step {
+  before: Numbers;
+  after: Numbers;
 }
 export interface Version {
   id: string;
@@ -45,14 +50,14 @@ const state = signal(readState());
 export const isKept = signal(true);
 const clashing = signal<{ owner: string; key: string }[]>([]);
 /** Kept for as long as the tab is open, so that a change can still be undone after trying it in a match. */
-function readUndo(): { undo: State[]; redo: State[] } {
-  const kept = recall(UNDO, inTab) as { undo?: State[]; redo?: State[] } | null;
-  const states = (list: State[] | undefined) => (Array.isArray(list) ? list.map(soundState) : []);
-  return { undo: states(kept?.undo), redo: states(kept?.redo) };
+function readSteps(): { undo: Step[]; redo: Step[] } {
+  const kept = recall(UNDO, inTab) as { undo?: Step[]; redo?: Step[] } | null;
+  const sounds = (list: Step[] | undefined) => (Array.isArray(list) ? list.map((s) => ({ before: sound(s?.before), after: sound(s?.after) })) : []);
+  return { undo: sounds(kept?.undo), redo: sounds(kept?.redo) };
 }
-const steps = readUndo();
-const undoable = signal<State[]>(steps.undo);
-const redoable = signal<State[]>(steps.redo);
+const steps = readSteps();
+const undoable = signal<Step[]>(steps.undo);
+const redoable = signal<Step[]>(steps.redo);
 
 /** The numbers as they are being tuned, complete. */
 export const draft = computed(() => state.value.numbers);
@@ -74,12 +79,19 @@ function settle(next: State) {
   keep(UNDO, { undo: undoable.peek(), redo: redoable.peek() }, inTab);
 }
 let lastTurn = { what: '', at: 0 };
+/** Remembers a step. Turning the same number on and on is one. */
+function remember(after: Numbers, what = '') {
+  const now = performance.now();
+  const goesOn = what !== '' && what === lastTurn.what && now - lastTurn.at <= SAME_TURN_MS;
+  const last = undoable.value.at(-1);
+  lastTurn = { what, at: now };
+  undoable.value =
+    goesOn && last ? [...undoable.value.slice(0, -1), { ...last, after }] : [...undoable.value, { before: state.value.numbers, after }].slice(-MOST_UNDO);
+  redoable.value = [];
+}
 function change(numbers: Numbers, what = '') {
   if (same(numbers, state.peek().numbers)) return;
-  const now = performance.now();
-  if (!what || what !== lastTurn.what || now - lastTurn.at > SAME_TURN_MS) undoable.value = [...undoable.value, state.value].slice(-MOST_UNDO);
-  lastTurn = { what, at: now };
-  redoable.value = [];
+  remember(numbers, what);
   settle({ ...state.value, numbers });
 }
 
@@ -93,22 +105,23 @@ export function putAllBack(owner?: string) {
   const theirs = published.value[owner];
   change(theirs ? { ...others, [owner]: theirs } : others);
 }
-export function undo() {
-  const before = undoable.value.at(-1);
-  if (!before) return;
-  undoable.value = undoable.value.slice(0, -1);
-  redoable.value = [...redoable.value, state.value];
+/** Goes through the steps in `from` until one makes a difference, and puts them into `into`. */
+function go(from: typeof undoable, into: typeof undoable, target: (s: Step) => [from: Numbers, to: Numbers]) {
   lastTurn = { what: '', at: 0 };
-  settle(upToDate(before));
+  for (let step = from.value.at(-1); step; step = from.value.at(-1)) {
+    from.value = from.value.slice(0, -1);
+    into.value = [...into.value, step];
+    const now = state.value.numbers;
+    // Only what the step itself changed: other numbers may have been published since.
+    const [was, is] = target(step);
+    const { numbers } = rebase(is, was, now);
+    if (same(numbers, now)) continue;
+    settle({ ...state.value, numbers });
+    return;
+  }
 }
-export function redo() {
-  const after = redoable.value.at(-1);
-  if (!after) return;
-  redoable.value = redoable.value.slice(0, -1);
-  undoable.value = [...undoable.value, state.value];
-  lastTurn = { what: '', at: 0 };
-  settle(upToDate(after));
-}
+export const undo = () => go(undoable, redoable, (s) => [s.after, s.before]);
+export const redo = () => go(redoable, undoable, (s) => [s.before, s.after]);
 
 export function saveVersion(name: string, at: Date) {
   const version = { id: at.toISOString(), name, at: at.toISOString(), numbers: draft.value };
@@ -129,7 +142,19 @@ export function open(text: string): string[] {
   if (tuning) change(tuning.numbers);
   return issues;
 }
-export const draftFile = (name: string) => toFile(name, onlyChanges(draft.value));
+export const draftFile = (name: string) => toFile(name, toPublish(draft.value, published.value));
+
+/** Some numbers to set, or, without a value, to follow again. */
+export interface Carried {
+  owner: string;
+  key: string;
+  value: number | null;
+}
+const withCarried = (numbers: Numbers, list: Carried[]) =>
+  list.reduce((n, { owner, key, value }) => (value === null ? release(n, owner, key) : turnTo(n, owner, key, value)), numbers);
+/** What the draft would become with changes from elsewhere. */
+export const changedBy = (list: Carried[]) => differences(draft.value, withCarried(draft.value, list));
+export const carry = (list: Carried[]) => change(withCarried(draft.value, list));
 /** Why the draft cannot be played with, if it cannot; each one begins with whose number it is about. */
 export const mistakes = computed(() => readTuning(draftFile(DRAFT_NAME)).issues);
 
@@ -154,9 +179,7 @@ if (typeof addEventListener === 'function') {
     if (e.key !== STORE) return;
     const theirs = upToDate(readState());
     if (same(theirs.numbers, state.peek().numbers)) return;
-    undoable.value = [...undoable.value, state.value].slice(-MOST_UNDO);
-    redoable.value = [];
-    lastTurn = { what: '', at: 0 };
+    remember(theirs.numbers);
     state.value = theirs;
   });
 }

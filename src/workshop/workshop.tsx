@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { SHARED, type Furniture } from 'furnicrazy-core/content';
 import { characters } from '../render/looks.ts';
 import { canRedo, canUndo, changes, isKept, mistakes, redo, undo } from '../tuning/draft.ts';
+import { catchUp } from '../tuning/history.ts';
 import { inWords } from '../tuning/problems.ts';
 import { publishedProblem, readNewest } from '../tuning/published.ts';
 import '../ui/style.css';
@@ -14,8 +15,10 @@ import { MARKS } from './marks.ts';
 import { Panel, showsChanges } from './panel.tsx';
 import { Results, running } from './results.tsx';
 import {
+  aspect,
   changedOf,
-  effects,
+  choose,
+  chosen,
   hasNumbers,
   isFurniture,
   lookBack,
@@ -23,7 +26,6 @@ import {
   open,
   options,
   owner,
-  setOptions,
   SHELF,
   show,
   shownNumbers,
@@ -59,13 +61,17 @@ function movesOf(id: string): { move: Move; name: string; made: boolean }[] {
   ];
 }
 
+/** What the results are about after something was tried. */
+const ABOUT: Partial<Record<Move, string>> = { walk: '身體', jump: '跳', attack: '攻擊', skill: '特殊攻擊', fall: '摔下來' };
+
 type Bench_ = { current: Bench | null };
 
 /** The furniture on an empty floor, moved by the rules with the numbers of the draft. */
 function Preview({ bench }: { bench: Bench_ }) {
   const holder = useRef<HTMLDivElement>(null);
   const id = model.value;
-  const chosen = options.value;
+  const picture = options.value;
+  const { look, slow, compare, decoy, awake, body, sight } = chosen.value;
   useEffect(() => {
     // Each object gets a canvas of its own; a used one cannot be drawn on again.
     const canvas = document.createElement('canvas');
@@ -75,18 +81,11 @@ function Preview({ bench }: { bench: Bench_ }) {
     bench.current.onAction = (now) => (running.now = now);
     return () => bench.current?.dispose();
   }, [id]);
-  useEffect(() => bench.current?.set(chosen), [chosen]);
+  useEffect(() => bench.current?.set(picture), [picture]);
   useEffect(() => bench.current?.tune(shownNumbers.value), [shownNumbers.value]);
-  // The line on the floor shows how far it really gets.
-  const measured = effects.value?.id === id ? effects.value[showsPublished.value ? 'before' : 'now'] : null;
-  const reach = chosen.marks.slot ? (measured?.[chosen.marks.slot]?.reach ?? null) : null;
-  useEffect(() => {
-    if (options.peek().marks.reach !== reach) setOptions({ marks: { ...options.peek().marks, reach } });
-  }, [reach]);
-
   const play = (move: Move) => {
-    // Trying an attack also shows what it covers and comes to.
-    if ((move === 'attack' || move === 'skill') && chosen.marks.slot !== move) setOptions({ marks: { ...chosen.marks, slot: move } });
+    // Trying something also shows what it covers and comes to.
+    aspect.value = ABOUT[move] ?? aspect.value;
     setTimeout(() => bench.current?.do(move), 0);
   };
 
@@ -98,35 +97,36 @@ function Preview({ bench }: { bench: Bench_ }) {
       {name}
     </button>
   );
-  const mark = (part: 'body' | 'sight') => () => setOptions({ marks: { ...chosen.marks, [part]: !chosen.marks[part] } });
+  const { slot, reach } = picture.marks;
+  const attacks = slot !== null && Boolean(character?.[slot]);
   return (
     <section
       class="preview"
       aria-label="預覽"
       onPointerMove={(e) => {
         if (e.buttons !== 1 || !(e.target instanceof HTMLCanvasElement)) return;
-        if (chosen.look !== 'side') setOptions({ look: 'side' });
+        if (look !== 'side') choose({ look: 'side' });
         bench.current?.orbit(e.movementX * 0.01, e.movementY * 0.008);
       }}
     >
       <div ref={holder} class="holder" />
       {(showsPublished.value || owner.value === SHARED) && <p class="stand-in">{showsPublished.value ? '現在看的是正式的數值' : `用${character?.name}示範`}</p>}
-      {(chosen.marks.slot || chosen.marks.sight || chosen.marks.body) && isFurniture(id) && (
+      {(attacks || sight || body) && isFurniture(id) && (
         <ul class="legend">
-          {chosen.marks.slot && character?.[chosen.marks.slot] && (
+          {attacks && (
             <>
               <li style={{ '--dot': MARKS.hurts }}>會受傷</li>
               <li style={{ '--dot': MARKS.moves }}>只會推或吸</li>
               {reach !== null && reach > 0 && <li style={{ '--dot': MARKS.reach }}>真的打得到這裡</li>}
             </>
           )}
-          {chosen.marks.sight && <li style={{ '--dot': MARKS.sight }}>看得到的範圍</li>}
-          {chosen.marks.body && <li style={{ '--dot': MARKS.body }}>碰撞範圍</li>}
+          {sight && <li style={{ '--dot': MARKS.sight }}>看得到的範圍</li>}
+          {body && <li style={{ '--dot': MARKS.body }}>碰撞範圍</li>}
         </ul>
       )}
       <div class="looks">
-        {LOOKS.map(([look, name]) => (
-          <button type="button" key={look} aria-pressed={chosen.look === look} onClick={() => setOptions({ look })}>
+        {LOOKS.map(([way, name]) => (
+          <button type="button" key={way} aria-pressed={look === way} onClick={() => choose({ look: way })}>
             {name}
           </button>
         ))}
@@ -147,18 +147,18 @@ function Preview({ bench }: { bench: Bench_ }) {
           )}
         </div>
         <div class="strip">
-          <Toggle on={chosen.slow} name="慢動作" flip={() => setOptions({ slow: !chosen.slow })} />
+          <Toggle on={slow} name="慢動作" flip={() => choose({ slow: !slow })} />
           {hasNumbers(id) && (
             <button type="button" aria-pressed={showsPublished.value} disabled={changes.value.length === 0} onClick={() => lookBack(!showsPublished.value)}>
               看正式的
             </button>
           )}
           {isFurniture(id) && <Toggle on={showsChanges.value} name="改了就演一次" flip={() => (showsChanges.value = !showsChanges.value)} />}
-          {character?.attack && <Toggle on={chosen.decoy} name="前面放假傢俱" flip={() => setOptions({ decoy: !chosen.decoy })} />}
-          {isFurniture(id) && <Toggle on={chosen.marks.sight} name="視野" flip={mark('sight')} />}
-          {character && <Toggle on={chosen.marks.body} name="碰撞範圍" flip={mark('body')} />}
-          {character && <Toggle on={chosen.compare} name="比大小" flip={() => setOptions({ compare: !chosen.compare })} />}
-          {eyes && <Toggle on={chosen.awake} name="眼睛" flip={() => setOptions({ awake: !chosen.awake })} />}
+          {character?.attack && <Toggle on={decoy} name="前面放假傢俱" flip={() => choose({ decoy: !decoy })} />}
+          {isFurniture(id) && <Toggle on={sight} name="視野" flip={() => choose({ sight: !sight })} />}
+          {character && <Toggle on={body} name="碰撞範圍" flip={() => choose({ body: !body })} />}
+          {character && <Toggle on={compare} name="比大小" flip={() => choose({ compare: !compare })} />}
+          {eyes && <Toggle on={awake} name="眼睛" flip={() => choose({ awake: !awake })} />}
         </div>
       </div>
     </section>
@@ -246,7 +246,7 @@ function Notices() {
       {elsewhere.length > 0 && <p>改好之前不能試玩，也不能發布：{elsewhere.slice(0, 3).map(inWords).join('')}</p>}
       {problem === null && <p>現在讀不到正式的數值，先跟上次讀到的比。</p>}
       {problem !== null && problem.length > 0 && (
-        <p>正式的數值檔有問題，遊戲沒有用它，還在用上一份：{[...new Set(problem.map(inWords))].slice(0, 3).join('')}</p>
+        <p>GitHub 上的數值檔有錯，遊戲還在用上一份。到「版本與發布」重新發布一次就會好。（{[...new Set(problem.map(inWords))].slice(0, 3).join('')}）</p>
       )}
     </div>
   );
@@ -277,7 +277,10 @@ function Shelf() {
 function Office() {
   const bench = useRef<Bench | null>(null);
   useEffect(() => {
-    void readNewest();
+    void readNewest().then(() => {
+      // With a mistake in the newest file, the game uses the one before it.
+      if (publishedProblem.peek()?.length) return catchUp().catch(() => {});
+    });
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.code !== 'KeyZ') return;
       // Fields have an undo of their own, except those of a number in which nothing has been typed yet.

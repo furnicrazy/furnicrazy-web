@@ -29,10 +29,21 @@ export interface Strike {
   reach: number;
   /** Metres within which it hurts even somebody who runs straight away as soon as they can react. */
   inescapable: number;
+  /** Degrees around the front in which it hurts whoever is at a middling distance, and whoever is right there. */
+  spread: number;
+  spreadNear: number;
+  /** Metres from which it draws somebody in. */
+  draws: number;
+  /** Metres that somebody in front is moved away. */
+  shoves: number;
 }
 export interface Measured {
   /** Seconds to walk five metres. */
   walk: number;
+  /** Metres a second when pushing ordinary furniture along. */
+  pushes: number;
+  /** Metres a second when ordinary furniture pushes it along. */
+  pushed: number;
   attack: Strike | null;
   skill: Strike | null;
 }
@@ -66,6 +77,8 @@ const BODY_OF = 'pouf';
 const SCAN = 0.2;
 const PATIENCE_SECONDS = 60;
 const TOUCHING = 0.05;
+/** Moved by less than this many metres, nobody would notice. */
+const NOTICED = 0.05;
 /** To see what is coming, think, press a key, and have it reach the server takes about this long. */
 export const REACTION_SECONDS = 0.35;
 
@@ -79,12 +92,14 @@ export function rulesFor(numbers: Numbers): Rules {
 }
 
 const STILL: Intent = { mx: 0, my: 0 };
-/** Two who face each other, `gap` metres apart. */
-function face(rules: Rules, id: string, other: string, gap: number, hp = Number.MAX_SAFE_INTEGER) {
+/** One who looks along the floor, and another `gap` metres off, `degrees` to the side of that. */
+function face(rules: Rules, id: string, other: string, gap: number, hp = Number.MAX_SAFE_INTEGER, degrees = 0) {
   const world = createWorld(floor, 1);
   const [kind, second] = [rules.kinds[id]!, rules.kinds[other]!];
+  const apart = (kind.depth + second.depth) / 2 + gap;
+  const [cos, sin] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
   const me = makeBody(kind, 1, MIDDLE, MIDDLE, 0, 'floor', [1, 0], makeActor(kind));
-  const target = makeBody(second, 2, MIDDLE + (kind.depth + second.depth) / 2 + gap, MIDDLE, 0, 'floor', [-1, 0], makeActor(second));
+  const target = makeBody(second, 2, MIDDLE + cos * apart, MIDDLE + sin * apart, 0, 'floor', [-cos, -sin], makeActor(second));
   me.actor!.hidden = target.actor!.hidden = false;
   target.actor!.hp = hp;
   world.bodies = [me, target];
@@ -109,50 +124,121 @@ function outermost(rules: Rules, id: string, action: ActionDef) {
   return ahead + area + 0.5;
 }
 
-function strike(rules: Rules, id: string, slot: 'attack' | 'skill'): Strike | null {
-  const action = rules.actions[rules.kinds[id]!.slots[slot] ?? ''];
-  if (!action) return null;
-  const use = (gap: number, runsAway = false) => {
-    const { world, me, target } = face(rules, id, ORDINARY, gap);
-    let damage = 0;
-    let startsAfter: number | null = null;
-    let ticks = 0;
-    do {
-      const away: [number, Intent][] = runsAway && ticks >= REACTION_SECONDS * world.hz ? [[target.id, { mx: 1, my: 0 }]] : [];
-      const done = run(world, rules, me, ticks === 0 ? { ...STILL, press: slot } : STILL, away);
-      ticks++;
-      if (done > 0) startsAfter ??= ticks / world.hz;
-      damage += done;
-    } while (me.actor!.action);
-    return { gap, damage, startsAfter, ticks, world };
+export type Slot = 'attack' | 'skill';
+interface Use {
+  gap: number;
+  damage: number;
+  startsAfter: number | null;
+  ticks: number;
+  /** Metres that the other one came nearer in between, and that it is farther off in the end. */
+  drawn: number;
+  shoved: number;
+}
+/** One use against somebody who stands there, or who runs away as soon as they can react. */
+function use(rules: Rules, id: string, slot: Slot, gap: number, { runsAway = false, degrees = 0, settles = 0 } = {}): Use {
+  const { world, me, target } = face(rules, id, ORDINARY, gap, undefined, degrees);
+  const from = target.x;
+  const result: Use = { gap, damage: 0, startsAfter: null, ticks: 0, drawn: 0, shoved: 0 };
+  const tick = (intent: Intent) => {
+    const away: [number, Intent][] = runsAway && result.ticks >= REACTION_SECONDS * world.hz ? [[target.id, { mx: 1, my: 0 }]] : [];
+    const done = run(world, rules, me, intent, away);
+    result.damage += done;
+    if (done > 0) result.startsAfter ??= (result.ticks + 1) / world.hz;
+    result.drawn = Math.max(result.drawn, from - target.x);
   };
+  do {
+    tick(result.ticks === 0 ? { ...STILL, press: slot } : STILL);
+    result.ticks++;
+  } while (me.actor!.action);
+  for (let i = 0; i < settles * world.hz; i++) tick(STILL);
+  result.shoved = target.x - from;
+  return result;
+}
+/** One use from every distance: who dashes may miss what is right in front and still hit what is farther off. */
+function fromEverywhere(rules: Rules, id: string, slot: Slot, action: ActionDef, runsAway = false): Use[] {
   const limit = outermost(rules, id, action);
-  /** Tries every distance: who dashes may miss what is right in front and still hit what is farther off. */
-  const tryAll = (runsAway: boolean) => {
-    const tries = [];
-    for (let gap = TOUCHING; gap < limit; gap += SCAN) tries.push(use(gap, runsAway));
-    const hits = tries.filter((t) => t.damage > 0);
-    const last = hits.at(-1);
-    if (!last) return { tries, hits, farthest: 0 };
-    let [near, far] = [last.gap, last.gap + SCAN];
-    while (far - near > 0.01) {
-      const middle = (near + far) / 2;
-      if (use(middle, runsAway).damage > 0) near = middle;
-      else far = middle;
-    }
-    return { tries, hits, farthest: near };
-  };
-  const { tries, hits, farthest } = tryAll(false);
-  const { ticks, world } = tries[0]!;
+  const uses = [];
+  for (let gap = TOUCHING; gap < limit; gap += SCAN) uses.push(use(rules, id, slot, gap, { runsAway }));
+  return uses;
+}
+const hurts = (u: Use) => u.damage > 0;
+/** The farthest distance at which something happens, narrowed down to a centimetre. */
+function farthest(rules: Rules, id: string, slot: Slot, uses: Use[], happens: (u: Use) => boolean, runsAway = false): number {
+  const last = uses.findLast(happens);
+  if (!last) return 0;
+  let [near, far] = [last.gap, last.gap + SCAN];
+  while (far - near > 0.01) {
+    const middle = (near + far) / 2;
+    if (happens(use(rules, id, slot, middle, { runsAway }))) near = middle;
+    else far = middle;
+  }
+  return near;
+}
+const actionOf = (rules: Rules, id: string, slot: Slot) => rules.actions[rules.kinds[id]!.slots[slot] ?? ''];
+
+/** How far it hurts, and nothing else: for trying many numbers in a row. */
+export function reachOf(rules: Rules, id: string, slot: Slot): number {
+  const action = actionOf(rules, id, slot);
+  return action ? farthest(rules, id, slot, fromEverywhere(rules, id, slot, action), hurts) : 0;
+}
+
+export type Outline = Pick<Strike, 'startsAfter' | 'lasts' | 'again' | 'damage'>;
+function outlineOf(uses: Use[], action: ActionDef): Outline {
+  const world = createWorld(floor, 1);
   return {
-    startsAfter: hits[0]?.startsAfter ?? null,
-    lasts: ticks / world.hz,
+    startsAfter: uses.find(hurts)?.startsAfter ?? null,
+    lasts: uses[0]!.ticks / world.hz,
     // The tick in which the action ends is already the first of the pause.
-    again: (ticks + toTicks(world, action.cooldown) - 1) / world.hz,
-    damage: Math.max(0, ...hits.map((h) => h.damage)),
-    reach: farthest,
-    inescapable: hits.length > 0 ? tryAll(true).farthest : 0,
+    again: (uses[0]!.ticks + toTicks(world, action.cooldown) - 1) / world.hz,
+    damage: Math.max(...uses.map((u) => u.damage)),
   };
+}
+/** What an attack does to somebody in front, without how far it goes. Takes a quarter of the time. */
+export function outline(rules: Rules, id: string, slot: Slot): Outline | null {
+  const action = actionOf(rules, id, slot);
+  return action ? outlineOf(fromEverywhere(rules, id, slot, action), action) : null;
+}
+
+export function strike(rules: Rules, id: string, slot: Slot): Strike | null {
+  const action = actionOf(rules, id, slot);
+  if (!action) return null;
+  const uses = fromEverywhere(rules, id, slot, action);
+  const hits = uses.filter(hurts);
+  const best = hits.toSorted((a, b) => b.damage - a.damage)[0];
+  const spreadAt = (at: Use | undefined) => {
+    if (!at) return 0;
+    const sideways = (degrees: number) => hurts(use(rules, id, slot, at.gap, { degrees }));
+    if (sideways(180)) return 360;
+    let [inside, outside] = [0, 180];
+    while (outside - inside > 0.5) {
+      const middle = (inside + outside) / 2;
+      if (sideways(middle)) inside = middle;
+      else outside = middle;
+    }
+    return Math.round(inside * 2);
+  };
+  return {
+    ...outlineOf(uses, action),
+    reach: farthest(rules, id, slot, uses, hurts),
+    inescapable: best ? farthest(rules, id, slot, fromEverywhere(rules, id, slot, action, true), hurts, true) : 0,
+    spread: spreadAt(hits[Math.floor(hits.length / 2)]),
+    spreadNear: spreadAt(hits[0]),
+    draws: farthest(rules, id, slot, uses, (u) => u.drawn >= NOTICED),
+    shoves: Math.max(0, use(rules, id, slot, (best ?? uses[0]!).gap, { settles: 1 }).shoved),
+  };
+}
+
+/** Metres a second at which `id` pushes `other`, who does nothing, once both are moving. */
+function pushing(rules: Rules, id: string, other: string) {
+  const { world, me, target } = face(rules, id, other, 0);
+  target.actor!.hidden = true;
+  const go = (seconds: number) => {
+    const from = me.x;
+    for (let i = 0; i < seconds * world.hz; i++) run(world, rules, me, { mx: 1, my: 0 });
+    return (me.x - from) / seconds;
+  };
+  go(0.5);
+  return go(1);
 }
 
 export function measure(rules: Rules, id: string): Measured {
@@ -163,7 +249,13 @@ export function measure(rules: Rules, id: string): Measured {
     run(world, rules, me, { mx: -1, my: 0 });
     ticks++;
   }
-  return { walk: ticks / world.hz, attack: strike(rules, id, 'attack'), skill: strike(rules, id, 'skill') };
+  return {
+    walk: ticks / world.hz,
+    pushes: pushing(rules, id, ORDINARY),
+    pushed: pushing(rules, ORDINARY, id),
+    attack: strike(rules, id, 'attack'),
+    skill: strike(rules, id, 'skill'),
+  };
 }
 
 /** Seconds in which one breaks another who only stands there, starting two metres apart; null if it takes more than a minute. */

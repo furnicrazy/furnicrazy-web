@@ -1,11 +1,14 @@
 import { computed, effect, signal } from '@preact/signals';
-import { ADULT, allFurniture, allNpcs, allObjects, dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
-import { changes, draft, mistakes } from '../tuning/draft.ts';
-import { measure, rulesFor, type Measured } from '../tuning/measure.ts';
-import { odditiesOf, type Oddity } from '../tuning/oddities.ts';
+import { ADULT, allFurniture, allNpcs, allObjects, BASE, dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
+import { changes, draft, mistakes, type Carried } from '../tuning/draft.ts';
+import { readLink } from '../tuning/link.ts';
+import type { Slot } from '../tuning/measure.ts';
+import { odditiesOf, odditiesOfAdult, type Oddity } from '../tuning/oddities.ts';
 import { inWords } from '../tuning/problems.ts';
 import { published } from '../tuning/published.ts';
-import type { Move, Options } from './bench.ts';
+import { adviceFor } from './advice.ts';
+import type { Look, Move, Options } from './bench.ts';
+import { attackersOf, FACTS, tryOut, type Tried } from './facts.ts';
 
 export type View = 'tune' | 'compare' | 'versions';
 export const VIEWS: { id: View; name: string }[] = [
@@ -25,7 +28,16 @@ export const isFurniture = (id: string) => allFurniture.some((f) => f.id === id)
 export const isReady = (id: string) => allFurniture.some((f) => f.id === id && f.ready);
 export const hasNumbers = (id: string) => dialsOf(id).length > 0;
 
+/** Changes that came with the address. */
+export const offered = signal<Carried[] | null>(null);
 function place(): { view: View; owner: string | null } {
+  const carried = readLink(location.hash);
+  if (carried) {
+    offered.value = carried;
+    // Read once: a reload must not offer them again.
+    history.replaceState(null, '', '#versions');
+    return { view: 'versions', owner: null };
+  }
   const [first = ''] = location.hash.slice(1).split('/');
   return { view: VIEWS.find((v) => v.id === first)?.id ?? 'tune', owner: isOnShelf(first) ? first : null };
 }
@@ -57,15 +69,9 @@ addEventListener('hashchange', () => {
   else view.value = next.view;
 });
 
-export const options = signal<Options>({
-  look: 'above',
-  slow: false,
-  compare: false,
-  decoy: true,
-  awake: true,
-  marks: { slot: 'attack', reach: null, body: false, sight: false },
-});
-export const setOptions = (part: Partial<Options>) => (options.value = { ...options.value, ...part });
+/** How the picture was chosen to be. */
+export const chosen = signal({ look: 'above' as Look, slow: false, compare: false, decoy: true, awake: true, body: false, sight: false });
+export const choose = (part: Partial<typeof chosen.value>) => (chosen.value = { ...chosen.value, ...part });
 
 const looksBack = signal(false);
 /** The published numbers are shown for once, to compare; only as long as there is a difference. */
@@ -77,15 +83,43 @@ export const shownNumbers = computed(() => (showsPublished.value ? published.val
 /** Trying everything out takes a while, too long for every step of a slider. */
 const SETTLE_MS = 90;
 /** What the numbers come to for whoever is shown, with the draft and as published. */
-export const effects = signal<{ id: string; now: Measured; before: Measured } | null>(null);
+export const effects = signal<{ id: string; now: Tried; before: Tried } | null>(null);
+/** Which group of numbers is being looked at: the results are about these. */
+export const aspect = signal('攻擊');
 let settling = 0;
 effect(() => {
   // Read at once, so that this runs again when any of it changes.
   const [now, before, id] = [draft.value, published.value, model.value];
   clearTimeout(settling);
   settling = setTimeout(() => {
-    effects.value = isFurniture(id) ? { id, now: measure(rulesFor(now), id), before: measure(rulesFor(before), id) } : null;
+    effects.value = isFurniture(id) ? { id, now: tryOut(now, id), before: tryOut(before, id) } : null;
   }, SETTLE_MS) as unknown as number;
+});
+
+/** The attack that is being looked at, if it is one. */
+export const slot = computed<Slot | null>(() => (aspect.value === '攻擊' ? 'attack' : aspect.value === '特殊攻擊' ? 'skill' : null));
+/** Everything about the picture: on the floor stands what is being tuned. */
+export const options = computed<Options>(() => {
+  const { body, sight, ...rest } = chosen.value;
+  const tried = effects.value?.id === model.value ? effects.value[showsPublished.value ? 'before' : 'now'] : null;
+  const reach = slot.value ? (tried?.measured[slot.value]?.reach ?? null) : null;
+  return { ...rest, marks: { slot: slot.value, reach, body, sight } };
+});
+
+/** What to turn instead, where a number was turned up in vain. */
+const advice = signal<{ id: string; list: Oddity[] } | null>(null);
+effect(() => {
+  const [now, before, id] = [draft.value, published.value, owner.value];
+  if (!isFurniture(id)) return;
+  const stop = new AbortController();
+  const timer = setTimeout(async () => {
+    const found = await adviceFor(id, now, before, stop.signal);
+    if (!stop.signal.aborted) advice.value = { id, list: found };
+  }, SETTLE_MS * 3);
+  return () => {
+    clearTimeout(timer);
+    stop.abort();
+  };
 });
 
 export const dials = computed(() => dialsOf(owner.value, draft.value));
@@ -96,12 +130,30 @@ export const changedOf = (id: string) => changes.value.filter((c) => c.owner ===
 /** Numbers of `id` that were turned themselves, not merely moved along with the shared ones. */
 export const turnedOf = (id: string) => new Set(changes.value.filter((c) => c.owner === id).map((c) => c.dial.key));
 
-const adultSpeed = computed(() => dialsOf(ADULT, draft.value).find((d) => d.key === 'speed')!.value);
+const speedOf = (id: string) => dialsOf(id, draft.value).find((d) => d.key === 'speed')!.value;
 export const oddities = computed<Oddity[]>(() => {
   const id = owner.value;
+  if (id === ADULT) {
+    return odditiesOfAdult(
+      speedOf(ADULT),
+      allFurniture.filter((f) => f.ready).map((f) => ({ name: f.name, speed: speedOf(f.id) })),
+    );
+  }
   if (!isFurniture(id) && id !== SHARED) return [];
-  const measured = effects.value?.id === id ? effects.value.now : null;
-  return odditiesOf(dials.value, measured, { framed: sharedValue('framed'), hp: sharedValue('hp'), speed: sharedValue('speed'), adult: adultSpeed.value });
+  // Until what has just been turned is tried out, what was found before stands.
+  const tried = effects.value;
+  const around = {
+    framed: sharedValue('framed'),
+    hp: sharedValue('hp'),
+    speed: sharedValue('speed'),
+    weight: sharedValue('mass') / BASE.mass,
+    adult: speedOf(ADULT),
+    attackers: tried ? attackersOf(tried.now.numbers) : [],
+  };
+  return [
+    ...odditiesOf(dials.value, tried?.id === id ? tried.now.measured : null, around, id === SHARED),
+    ...(advice.value?.id === id ? advice.value.list : []),
+  ];
 });
 /** What is not allowed about one number, in words. */
 export const mistakeOf = (id: string, key: string) => {
@@ -122,10 +174,11 @@ export function demonstrationOf(dial: DialValue): Move | null {
 /** Turns the picture to what is being tuned. */
 export function lookAt(dial: DialValue) {
   lookBack(false);
-  const { marks, look } = options.value;
-  const slot = dial.group === '特殊攻擊' ? 'skill' : dial.group === '攻擊' ? 'attack' : marks.slot;
-  const sight = dial.group === '視野' || dial.key === 'framed';
-  if (slot !== marks.slot || sight !== marks.sight) setOptions({ marks: { ...marks, slot, sight } });
+  if (dial.group in FACTS) aspect.value = dial.group;
+  if (dial.key === 'framed') aspect.value = '視野';
+  const { look, sight } = chosen.value;
+  const seesSight = aspect.value === '視野';
+  if (sight !== seesSight) choose({ sight: seesSight });
   // Only in the size it has in the game does this change anything.
-  if (dial.key === 'framed' && look !== 'game') setOptions({ look: 'game' });
+  if (dial.key === 'framed' && look !== 'game') choose({ look: 'game' });
 }

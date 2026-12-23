@@ -6,13 +6,15 @@ import { Practice } from '../src/play/practice.ts';
 import { ACTIONS, rebind, usualBindings } from '../src/play/keys.ts';
 
 type Input = Extract<ClientMessage, { t: 'in' }>;
+/** Tests count on the numbers in the files, whatever has been published since. */
+const usualNumbers = { numbers: {} };
 
 /** A client whose messages take `ticks` ticks each way. */
 function delayed(ticks: number) {
   const down: [at: number, message: ServerMessage][] = [];
   const up: [at: number, message: Input][] = [];
   let now = 0;
-  const practice = new Practice('pouf', (m) => down.push([now + ticks, structuredClone(m)]));
+  const practice = new Practice('pouf', (m) => down.push([now + ticks, structuredClone(m)]), {}, usualNumbers);
   const first = down.shift()![1] as Extract<ServerMessage, { t: 'start' }>;
   const client = new MatchClient(first, (m) => up.push([now + ticks, m]));
   const run = (intent: Intent, each: () => void = () => {}) => {
@@ -65,7 +67,7 @@ describe('own furniture', () => {
   it('runs a little slower while its inputs wait on the server, and faster while they come late', () => {
     let start!: Extract<ServerMessage, { t: 'start' }>;
     let snap!: Snapshot;
-    const practice = new Practice('pouf', (m) => void (m.t === 'start' ? (start = m) : m.t === 'snap' && (snap = m)));
+    const practice = new Practice('pouf', (m) => void (m.t === 'start' ? (start = m) : m.t === 'snap' && (snap = m)), {}, usualNumbers);
     practice.tick();
     const client = new MatchClient(start, () => {});
     const paceAt = (spare: number) => {

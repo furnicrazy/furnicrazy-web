@@ -12,8 +12,8 @@ export function readNumber(text: string): number | null {
   return plain !== '' && Number.isFinite(value) ? value : null;
 }
 
-/** Finer than a step of the slider, but not finer than anybody could tell. */
-const round = (value: number, { step }: DialValue) => Number(value.toFixed(step < 1 ? 2 : 0));
+/** What is typed counts as it is; only the slider and the buttons go in steps. */
+const exactly = (value: number) => Number(value.toFixed(3));
 /** `steps` further on the marks of the slider, which the value itself need not lie on. */
 export function stepped(value: number, steps: number, { least, most, step }: DialValue): number {
   const at = value / step;
@@ -28,7 +28,7 @@ export function useTyping(owner: string, dial: DialValue, onTurn: (dial: DialVal
   const stays = `先維持 ${digits(dial.value)}。`;
   const read = () => {
     const value = typed === null ? dial.value : readNumber(typed);
-    return value === null ? null : round(value, dial);
+    return value === null ? null : exactly(value);
   };
   const set = (value: number) => {
     setTyped(null);

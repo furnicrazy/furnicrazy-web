@@ -47,6 +47,7 @@ const RESULTS: { name: string; unit: string; of(m: Tried): number | null | undef
   { name: '攻擊：用一次的傷害', unit: '', of: (m) => m.attack?.damage },
   { name: '攻擊：平均每秒傷害', unit: '', of: (m) => (m.attack ? m.attack.damage / m.attack.again : undefined) },
   { name: '攻擊：真的打得到多遠', unit: '公尺', of: (m) => (m.attack ? hurting(m.attack, (s) => s.reach) : undefined) },
+  { name: '攻擊：打得到的角度', unit: '度', of: (m) => (m.attack ? hurting(m.attack, (s) => s.spread) : undefined) },
   { name: '攻擊：逃不掉的距離', unit: '公尺', of: (m) => (m.attack ? hurting(m.attack, (s) => s.inescapable) : undefined) },
   { name: '打壞一個站著不動的', unit: '秒', of: (m) => (m.attack ? m.breaks : undefined) },
   { name: '特殊攻擊：用一次的傷害', unit: '', of: (m) => m.skill?.damage },
@@ -78,6 +79,13 @@ const rows = computed<Row[]>(() => {
   // What only the shared numbers have cannot be compared.
   return [...all.values()].filter((r) => furniture.some((id) => r.cells.has(id))).toSorted((a, b) => byGroup(a.group, b.group));
 });
+
+/** What others are compared with where the furniture hits in more than one way: the way that hurts most. */
+function chief(cells: DialValue[], id: string): DialValue | undefined {
+  if (cells.length < 2) return cells[0];
+  const harm = new Map(dialsOf(id, draft.value).flatMap((d) => (d.key.endsWith('.damage') ? [[`${d.group}/${d.part}`, d.value]] : [])));
+  return cells.toSorted((a, b) => (harm.get(`${b.group}/${b.part}`) ?? 0) - (harm.get(`${a.group}/${a.part}`) ?? 0))[0];
+}
 
 const text = (v: number | null | undefined) => (v === undefined ? '－' : v === null ? '不會' : digits(Number(v.toFixed(2))));
 const differ = (values: string[]) => new Set(values).size > 1;
@@ -178,6 +186,7 @@ export function Compare() {
   const values = (r: Row) => furniture.filter((id) => r.cells.has(id)).map((id) => r.cells.get(id)!.map((d) => digits(d.value)).join('、')); // prettier-ignore
   const shown = rows.value.filter((r) => (onlyDifferent.value ? differ(values(r)) : !r.rare || withRare.value || differ(values(r))));
   const groups = [...new Set(shown.map((r) => r.group))];
+  const several = shown.map((r) => r.cells.get(base) ?? []).find((c) => c.length > 1 && c[0]!.part !== c[1]!.part);
   const name = (label: string, unit: string) => (
     <th scope="row">
       {label}
@@ -201,7 +210,10 @@ export function Compare() {
           比較少用的也列出來
         </button>
       </div>
-      <p class="note">點數字就能改。百分比是跟{ownerName(base)}比，多不一定好，少不一定不好。</p>
+      <p class="note">
+        點數字就能改。百分比是跟{ownerName(base)}比，多不一定好，少不一定不好。
+        {several && `${ownerName(base)}有不只一種打法，比的是「${chief(several, base)!.part}」。`}
+      </p>
       <div class="table">
         <table>
           <thead>
@@ -254,7 +266,7 @@ export function Compare() {
                     {name(r.name, r.unit)}
                     {columns.map((id) => {
                       const cells = r.cells.get(id) ?? [];
-                      const compared = r.cells.get(base);
+                      const compared = chief(r.cells.get(base) ?? [], base);
                       return (
                         <td key={id} class={`${inPair(id)}${id === base ? ' base' : ''}`}>
                           {cells.length === 0 && id !== SHARED && '－'}
@@ -264,7 +276,7 @@ export function Compare() {
                               id={id}
                               dial={d}
                               changed={turned.get(id)!.has(d.key)}
-                              percent={id !== base && cells.length === 1 && compared?.length === 1 ? against(d.value, compared[0]!.value) : ''}
+                              percent={id !== base && compared ? against(d.value, compared.value) : ''}
                             />
                           ))}
                         </td>

@@ -1,11 +1,14 @@
 import { createWorld, makeActor, makeBody, type Rules, step, type World } from 'furnicrazy-core';
-import { dialsOf, type Numbers, onlyChanges, readTuning } from 'furnicrazy-core/content';
+import { dialsOf, fullName, type Numbers, onlyChanges, readTuning, readyFurniture } from 'furnicrazy-core/content';
 import type { ServerMessage } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
-import { differences, rebase, release, restore, toFile, turnTo } from '../src/tuning/change.ts';
+import { differences, rebase, release, restore, toFile, toPublish, turnTo } from '../src/tuning/change.ts';
 import { measure, rulesFor, secondsToBreak } from '../src/tuning/measure.ts';
-import { odditiesOf, usesToBreak } from '../src/tuning/oddities.ts';
+import { odditiesOf, odditiesOfAdult, usesToBreak } from '../src/tuning/oddities.ts';
 import { inWords } from '../src/tuning/problems.ts';
+import { adviceFor } from '../src/workshop/advice.ts';
+import { attackersOf, FACTS, tryOut } from '../src/workshop/facts.ts';
+import { matches } from '../src/tuning/find.ts';
 import { readNumber, stepped } from '../src/workshop/typing.ts';
 import { empty } from './floor.ts';
 import { Practice } from '../src/play/practice.ts';
@@ -89,6 +92,53 @@ describe('differences', () => {
       ['sofa', 'hp', 80, 100, true],
       ['sofa', 'speed', 2.6, 2, false],
     ]);
+  });
+
+  it('do not list a number of its own that stands as it did, and publishing keeps it', () => {
+    const published = { shared: { speed: 3 }, vacuum: { speed: 2.6 } };
+    const draft = { vacuum: { speed: 2.6 } };
+    expect(differences(published, draft).map((d) => [d.owner, d.from, d.to])).toEqual([['shared', 3, 2.6]]);
+    expect(toPublish(draft, published)).toEqual({ vacuum: { speed: 2.6 } });
+    expect(toPublish(draft, {})).toEqual({});
+  });
+});
+
+describe('what the numbers come to', () => {
+  /** What is only to be looked at, or shows on the row itself. */
+  const NO_FACT = ['jump.height', 'jump.seconds'];
+  it('moves with every number that is not folded away, or it is said what to turn instead', async () => {
+    const vain: string[] = [];
+    for (const id of readyFurniture()) {
+      const usual = tryOut({}, id);
+      for (const dial of dialsOf(id)) {
+        if (dial.rare || NO_FACT.includes(dial.key)) continue;
+        const say = (numbers: Numbers) => JSON.stringify(FACTS[dial.group]!(numbers === usual.numbers ? usual : tryOut(numbers, id), id));
+        const [some, all] = [stepped(dial.value, 8, dial), dial.most].map((v) => turnTo({}, id, dial.key, v));
+        const isMoved = say(some!) !== say(usual.numbers) || say(all!) !== say(usual.numbers);
+        if (!isMoved && (await adviceFor(id, some!, {}, new AbortController().signal)).length === 0) vain.push(`${id}: ${fullName(dial)}`);
+      }
+    }
+    expect(vain).toEqual([]);
+  }, 30_000);
+
+  it('names what would make an attack reach farther where its distance does not', async () => {
+    const stop = new AbortController().signal;
+    const [advice, ...more] = await adviceFor('vacuum', { vacuum: { 'attack.suck.range': 4 } }, {}, stop);
+    expect(more).toEqual([]);
+    expect(advice).toMatchObject({ keys: ['attack.suck.range'] });
+    expect(advice!.text).toMatch(/^真的打得到多遠沒有變，還是 1\.49 公尺。要更遠，可以調.*「貼著磨」的攻擊距離/);
+    expect(await adviceFor('fridge', { fridge: { 'attack.hit.length': 1.6 } }, {}, stop)).toEqual([]);
+    expect(await adviceFor('vacuum', { vacuum: { 'attack.suck.range': 2 } }, {}, stop)).toEqual([]);
+  });
+});
+
+describe('finding a number', () => {
+  it('works with the words people use for it, on every finished piece', () => {
+    for (const id of readyFurniture()) {
+      for (const word of ['攻擊範圍', '攻擊距離', '走路速度', '跳躍高度', '視野範圍']) {
+        expect(dialsOf(id).filter((d) => matches(d, word)).length, `${word} of ${id}`).toBeGreaterThan(0);
+      }
+    }
   });
 });
 
@@ -209,10 +259,9 @@ describe('measuring', () => {
 
 describe('hints about odd numbers', () => {
   const hints = (numbers: Numbers, owner = 'sofa') =>
-    odditiesOf(dialsOf(owner, numbers), measure(rulesFor(numbers), owner), { framed: 6, hp: 100, speed: 2.6, adult: 3.8 }).map((o) => [
-      o.keys[0],
-      o.text.slice(0, 6),
-    ]);
+    odditiesOf(dialsOf(owner, numbers), measure(rulesFor(numbers), owner), { framed: 6, hp: 100, speed: 2.6, weight: 1, adult: 3.8, attackers: [] }).map(
+      (o) => [o.keys[0], o.text.slice(0, 6)],
+    );
   it('are silent about the usual numbers', () => {
     for (const owner of ['vacuum', 'sofa', 'fridge', 'pouf']) expect(hints({}, owner), owner).toEqual([]);
   });
@@ -225,6 +274,25 @@ describe('hints about odd numbers', () => {
     expect(hints({ sofa: { safeFall: 0.5 } }).map(([key]) => key)).toEqual(['safeFall']);
     expect(hints({ sofa: { speed: 4 } }).map(([key]) => key)).toEqual(['speed']);
     expect(hints({ vacuum: { 'attack.suck.pull': 3 } }, 'vacuum').map(([key]) => key)).toEqual(['attack.suck.pull']);
+  });
+  it('warn of matches that would not end', () => {
+    expect(hints({ sofa: { 'attack.cooldown': 20 } })).toEqual([['attack.cooldown', '對方站著不動']]);
+    expect(hints({ sofa: { 'attack.hit.damage': 0 } })).toEqual([['attack.hit.damage', '傷害都是 0']]);
+    expect(hints({ vacuum: { 'attack.grind.damage': 0 } }, 'vacuum')).toEqual([['attack.grind.damage', '傷害都是 0']]);
+    const numbers = { shared: { hp: 400 } };
+    const around = { framed: 6, hp: 400, speed: 2.6, weight: 1, adult: 3.8, attackers: attackersOf(numbers) };
+    expect(odditiesOf(dialsOf('shared', numbers), null, around, true).map((o) => [o.keys, o.text])).toEqual([
+      [['hp'], '對方站著不動，吸塵器也要 65 秒才打得壞。'],
+    ]);
+  });
+  it('tell when the adult could not catch somebody', () => {
+    expect(odditiesOfAdult(3.8, [{ name: '沙發', speed: 2.6 }])).toEqual([]);
+    expect(
+      odditiesOfAdult(2, [
+        { name: '沙發', speed: 2.6 },
+        { name: '圓凳', speed: 3 },
+      ])[0],
+    ).toMatchObject({ keys: ['speed'], text: expect.stringContaining('圓凳') });
   });
   it('tell how much damage would save a hit', () => {
     expect(usesToBreak(20, 100)).toEqual({ uses: 5, fewerFrom: 25 });

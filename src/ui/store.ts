@@ -99,7 +99,7 @@ function receive(message: ServerMessage) {
       left.value = message.left;
       say({
         from: '',
-        text: `${message.yours ? `你打壞了${nameOf(message.player)}，加 ${match.value?.rules.mode.points.broke ?? 1} 分` : `${nameOf(message.player)}被打壞了`}，剩下 ${message.left} 個`,
+        text: `${message.yours ? `你打壞了${nameOf(message.player)}，加 ${match.value?.rules.mode.points.broke ?? 1} 分` : `${nameOf(message.player)}被打壞了`}${match.value?.rules.mode.repair ? '' : `，剩下 ${message.left} 個`}`,
         kind: 'news',
       });
       return;

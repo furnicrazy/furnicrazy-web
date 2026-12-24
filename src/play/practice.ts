@@ -77,14 +77,14 @@ export class Practice {
     hear({ t: 'start', scene: file, mode: mode.id, seconds: mode.seconds, numbers, hz: world.hz, ticksPerSnapshot: 1 });
   }
 
-  /** Whether the player's own furniture is still whole. */
+  /** Whether the player is not out for good. */
   private get isIn() {
-    return this.world.bodies.some((b) => b.id === this.me);
+    return this.world.bodies.some((b) => b.id === this.me) || this.world.repairs.some((r) => r.body.id === this.me);
   }
 
   /** How many are left, the player included. */
   get players() {
-    return this.world.bodies.filter((b) => b.actor).length;
+    return this.world.bodies.filter((b) => b.actor).length + this.world.repairs.length;
   }
 
   input = (message: Input) => void this.inputs.push(message);
@@ -132,7 +132,9 @@ export class Practice {
   private tell() {
     const { world, rules } = this;
     const body = world.bodies.find((b) => b.id === this.me);
-    const view = body && viewOf(world, rules, body);
+    const repair = world.repairs.find((r) => r.body.id === this.me);
+    const eyes = body ?? repair?.body;
+    const view = eyes && viewOf(world, rules, eyes);
     const { bodies, thrown } = view ?? wholeView(world, rules);
     const on = [...bodies, ...thrown].map(({ key, ...looks }): WireBody => ({ id: key, ...looks }));
     const ids = new Set(on.map((b) => b.id));
@@ -145,14 +147,15 @@ export class Practice {
       tick: world.tick,
       ack: this.ack,
       spare: 0,
-      me: body ? structuredClone(body) : null,
+      me: eyes ? structuredClone(eyes) : null,
+      back: repair ? Math.max(0, repair.back - world.tick) / world.hz : null,
       broke: world.broke[this.me] ?? 0,
       on,
       off,
       debris,
       movers,
     });
-    const left = world.bodies.filter((b) => b.actor).length;
+    const left = this.players;
     for (const e of world.events)
       if (e.type === 'eliminated') this.hear({ t: 'out', player: e.body === this.me ? 0 : e.body, left, yours: e.by.includes(this.me) });
   }

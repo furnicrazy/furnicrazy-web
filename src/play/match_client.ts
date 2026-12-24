@@ -7,6 +7,7 @@ import {
   eyeOf,
   facingToStep,
   isCovered,
+  isSafe,
   isUnder,
   makeBody,
   panelOf,
@@ -42,6 +43,8 @@ const MOST_PENDING = 45;
 /** A correction of more than this many metres is shown at once instead of smoothly. */
 const JUMP = 1.2;
 const FREE_CAMERA_SPEED = 7;
+/** Whoever cannot be hurt yet goes dark and bright again so many times a second: easy to see, and slow enough for sensitive eyes. */
+const BLINKS = 2.5;
 /** How much faster the own clock runs while inputs reach the server too late. */
 const HURRY = 1.03;
 /** How much slower it runs for every input that waits needlessly. */
@@ -72,6 +75,8 @@ export class MatchClient {
   private readonly start: Start;
   private readonly tracks = new Map<number, Track>();
   private me: Body | null = null;
+  /** Own furniture as it was when it broke, for as long as it is being repaired. */
+  private broken: Body | null = null;
   private before = { x: 0, y: 0, z: 0 };
   private slip = { x: 0, y: 0, z: 0 };
   private stride = 0;
@@ -107,6 +112,14 @@ export class MatchClient {
   /** Own furniture as predicted, or null once it is broken. */
   get self() {
     return this.me;
+  }
+  /** Seconds until own furniture is repaired, or null if it is not being repaired. */
+  get back() {
+    return this.latest?.back ?? null;
+  }
+  /** Seconds for which nothing can hurt own furniture. */
+  get safe() {
+    return this.me && isSafe(this.world, this.me) ? (this.me.actor!.safeUntil - this.world.tick) / this.hz : 0;
   }
   get hz() {
     return this.start.hz;
@@ -176,7 +189,10 @@ export class MatchClient {
       panel.y = mover.homeY + mover.travelY * open;
     }
     if (this.me && !snapshot.me) this.roaming = { x: this.me.x, y: this.me.y, z: this.me.z };
-    this.me = snapshot.me && structuredClone(snapshot.me);
+    const own = snapshot.me && structuredClone(snapshot.me);
+    this.broken = snapshot.back === null ? null : own;
+    this.me = snapshot.back === null ? own : null;
+    if (this.broken) this.pending = [];
     this.world.tick = snapshot.tick;
     this.world.bodies = [...this.tracks.values()].flatMap((t) => (t.lostAt === null ? (this.standIn(t) ?? []) : []));
     // Whatever is thrown here is only a guess, and the server tells where it is.
@@ -191,6 +207,7 @@ export class MatchClient {
     }
     for (const input of this.pending) this.runStep(input);
     if (!old) {
+      this.slip = { x: 0, y: 0, z: 0 };
       this.before = { x: this.me.x, y: this.me.y, z: this.me.z };
       return;
     }
@@ -217,7 +234,7 @@ export class MatchClient {
   /** One tick of the player's own time. */
   tick(intent: Intent) {
     this.wish = intent;
-    if (!this.me && intent.press === 'jump') this.otherStorey();
+    if (!this.me && !this.broken && intent.press === 'jump') this.otherStorey();
     this.ears.self(this.me);
     if (!this.me || !this.latest) return;
     const input: Input = { t: 'in', seq: ++this.seq, ...intent };
@@ -243,7 +260,10 @@ export class MatchClient {
           y: mix(this.before.y, me.y, part) + this.slip.y,
           z: mix(this.before.z, me.z, part) + this.slip.z,
         }
-      : this.roam(seconds);
+      : this.broken
+        ? { x: this.broken.x, y: this.broken.y, z: this.broken.z }
+        : this.roam(seconds);
+    const eyes = me ?? this.broken;
     const others = this.others();
     const bodies = me ? [...others, this.ownDrawn(me, at)] : [...others];
     for (const d of this.latest?.debris ?? []) {
@@ -251,9 +271,9 @@ export class MatchClient {
       bodies.push({ key: `debris:${d.x},${d.y}`, look: 'shards', x: d.x, y: d.y, z: d.z, ux, uy, light: 1, tint: mainColour(d.kind) });
     }
     const movers = new Map(this.world.movers.map((m) => [m.id, m.open]));
-    const storey = storeyOf(this.world.storeys, me ? me.z : at.z);
-    const shown = me ? bodies : bodies.filter((b) => storeyOf(this.world.storeys, b.z) === storey);
-    return { feet: at, storey, sight: me && this.sightFrom(me, at, others), bodies: shown, movers };
+    const storey = storeyOf(this.world.storeys, eyes ? eyes.z : at.z);
+    const shown = eyes ? bodies : bodies.filter((b) => storeyOf(this.world.storeys, b.z) === storey);
+    return { feet: at, storey, sight: eyes && this.sightFrom(eyes, at, others), bodies: shown, movers };
   }
 
   /** Keeps the time at which others are shown steadily behind the newest snapshot. */
@@ -317,10 +337,14 @@ export class MatchClient {
       const drawn = this.drawnTrack(track);
       const come = Math.min(1, (this.seconds - track.since) / COME_SECONDS);
       const gone = track.lostAt === null ? 1 : 1 - (this.seconds - track.lostAt) / GO_SECONDS;
-      drawn.light = come * Math.max(0, gone);
+      drawn.light = come * Math.max(0, gone) * (track.samples[0]!.body.safe ? this.blink : 1);
       list.push(drawn);
     }
     return list;
+  }
+
+  private get blink() {
+    return 0.6 + 0.4 * Math.cos(this.seconds * BLINKS * 2 * Math.PI);
   }
 
   private drawnTrack(track: Track): Drawn {
@@ -390,7 +414,7 @@ export class MatchClient {
       ...at,
       ux,
       uy,
-      light: 1,
+      light: this.safe > 0 ? this.blink : 1,
       own: true,
       through: this.cover !== 'none',
       struck: struck < 0.5 ? struck : undefined,

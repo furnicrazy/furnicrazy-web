@@ -62,7 +62,8 @@ function Results() {
 const Screen = () => {
   switch (screen.value) {
     case 'match':
-      return <Match client={match.value!} />;
+      // A new match needs a new canvas: what drew on the old one has closed it for good.
+      return <Match key={match.value} client={match.value!} />;
     case 'results':
       return <Results />;
     case 'lobby':

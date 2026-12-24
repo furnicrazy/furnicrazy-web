@@ -51,7 +51,19 @@ describe('a client that is told', () => {
     const k = rules.kinds[kind]!;
     return Object.assign(makeBody(k, 0, x, y, 0, 'living', [1, 0], makeActor(k)), more);
   };
-  const snap = (tick: number, me: Body, on: WireBody[]): Snapshot => ({ t: 'snap', tick, ack: 0, spare: 0, me, broke: 0, on, off: [], debris: [], movers: [] });
+  const snap = (tick: number, me: Body, on: WireBody[]): Snapshot => ({
+    t: 'snap',
+    tick,
+    ack: 0,
+    spare: 0,
+    me,
+    back: null,
+    broke: 0,
+    on,
+    off: [],
+    debris: [],
+    movers: [],
+  });
   const wire = (id: number, kind: string, x: number, y: number, more: Partial<WireBody> = {}): WireBody => ({ id, kind, x, y, z: 0, facing: 0, ...more });
 
   it('of laundry draws it, and does not bump into it', () => {

@@ -14,6 +14,8 @@ import { Volume } from './volume.tsx';
 
 interface Hud {
   alive: boolean;
+  /** Broken, but coming back. */
+  repairing: boolean;
   state: string;
   /** 0-1 for something that takes time and can be broken off, otherwise null. */
   progress: number | null;
@@ -37,10 +39,17 @@ const doorVerb = (door: Mover) => (door.open >= 1 || (door.open > 0 && !door.ope
 function readHud(client: MatchClient): Hud | null {
   if (!client.ready) return null;
   const { self, rules, hz } = client;
+  const { back, safe } = client;
   if (!self)
     return {
       alive: false,
-      state: client.storeys > 1 ? '你被打壞了。移動可以看其他人，跳可以看另一層樓。' : '你被打壞了。移動可以看其他人。',
+      repairing: back !== null,
+      state:
+        back !== null
+          ? `維修中，${Math.ceil(back)} 秒後在別的地方復活`
+          : client.storeys > 1
+            ? '你被打壞了。移動可以看其他人，跳可以看另一層樓。'
+            : '你被打壞了。移動可以看其他人。',
       progress: null,
       attack: 0,
       skill: null,
@@ -68,15 +77,17 @@ function readHud(client: MatchClient): Hud | null {
   else if (id === 'door.slide') state = '正在拉門，放開才看得到後面';
   else if (diving !== null) state = cover === 'none' ? '可以鑽到別的傢俱底下，時間到就躲在那裡' : `在底下，${COVERED[cover]}`;
   else if (cover !== 'none') state = `在底下，眼睛還開著，${COVERED[cover]}`;
+  if (safe > 0 && id !== 'door.slide') state = `修好了！${Math.ceil(safe)} 秒內打不壞，可以走動和拉門，還不能攻擊和躲`;
   const { world } = client as unknown as { world: World };
   const door = channel ? null : reachableMover(world, self);
   const pulling = id === 'door.slide' ? (door?.open ?? null) : null;
   return {
     alive: true,
+    repairing: false,
     state,
     progress: channel ? actor.action!.ticks / (channel.seconds * hz) : diving,
-    attack: waiting('attack') ?? 0,
-    skill: waiting('skill'),
+    attack: safe > 0 ? 1 : (waiting('attack') ?? 0),
+    skill: safe > 0 && kind.slots.skill ? 1 : waiting('skill'),
     door: door && doorVerb(door),
     pulling,
     secondsLeft: client.secondsLeft,
@@ -94,7 +105,7 @@ const Pip = ({ name, code, waiting }: { name: string; code: string; waiting: num
 /** Leaving breaks the furniture, so while it stands the button asks once more. */
 function LeaveButton() {
   const [sure, setSure] = useState(false);
-  const costly = hud.value?.alive && !practice.value;
+  const costly = (hud.value?.alive || hud.value?.repairing) && !practice.value;
   return (
     <button type="button" onClick={() => (costly && !sure ? setSure(true) : leave())}>
       {sure ? '傢俱會壞掉，真的離開' : trying.value ? '回後台' : '離開'}
@@ -142,7 +153,7 @@ function Menu() {
       <Volume />
       <div class="row">
         <button type="button" class="main" onClick={() => (focus.value = 'match')}>
-          繼續玩
+          留在房間
         </button>
         <LeaveButton />
       </div>
@@ -192,7 +203,7 @@ export function Match({ client }: { client: MatchClient }) {
         <p class={h?.secondsLeft != null && h.secondsLeft <= HURRY_SECONDS ? 'left hurry' : 'left'}>
           {h?.secondsLeft != null && <time>{clock(h.secondsLeft)}</time>}
           {h && <b>{h.points} 分</b>}
-          {left.value !== null && <span>剩下 {left.value} 個玩家</span>}
+          {left.value !== null && !client.rules.mode.repair && <span>剩下 {left.value} 個玩家</span>}
         </p>
       )}
       {h && ring !== null && <div class="ring" style={{ '--done': `${ring * 100}%` }} />}
@@ -217,7 +228,7 @@ export function Match({ client }: { client: MatchClient }) {
               )}
             </>
           )}
-          {!h.alive && practice.value && (
+          {!h.alive && !h.repairing && practice.value && (
             <div class="row">
               <button type="button" class="main" onClick={practise}>
                 再來一次

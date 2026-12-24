@@ -670,6 +670,19 @@ details .settings {
   bottom: 12px;
   left: 50%;
   translate: -50%;
+  white-space: nowrap;
+  /* The stick begins wherever the thumb lands. */
+  pointer-events: none;
+}
+/* The buttons take up the right half. */
+@media (orientation: portrait) {
+  .touch .left {
+    left: 10px;
+    translate: none;
+    gap: 8px;
+    padding: 4px 9px;
+    font-size: 0.85rem;
+  }
 }
 .touch .menu-button {
   top: 10px;

@@ -340,13 +340,19 @@ describe('what is drawn on the floor', () => {
 });
 
 describe('practice', () => {
-  it('ends once the player is out, and those who are left have done better', () => {
+  it('goes on when the player is out, until the time is up or one is left', () => {
     const heard: ServerMessage[] = [];
     const practice = new Practice('sofa', (m) => heard.push(m));
     const { world, me } = practice as unknown as { world: World; me: number };
+    const overs = () => heard.flatMap((m) => (m.t === 'over' ? [m.places] : []));
     world.damage.push({ to: me, by: 0, amount: 1e6, cause: 'test' });
-    for (let i = 0; i < 100; i++) practice.tick();
-    expect(heard.flatMap((m) => (m.t === 'over' ? [m.places.at(-1)] : []))).toMatchObject([{ player: 0, name: '你', points: 0, survived: false }]);
+    for (let i = 0; i < 64 * 30 && overs().length === 0; i++) {
+      practice.tick();
+      if (practice.players > 1 && world.tick < 60 * 30) expect(overs()).toEqual([]);
+    }
+    const [places] = overs();
+    expect(practice.players === 1 || world.tick === 60 * 30).toBe(true);
+    expect(places!.at(-1)).toMatchObject({ player: 0, name: '你', points: 0, survived: false });
   });
 
   it('ends with results when only one is left', () => {

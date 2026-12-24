@@ -68,11 +68,17 @@ export class Practice {
     const { world, seats } = createMatch(scene, this.rules, kind ? [kind, ...kinds] : kinds, kinds, seed);
     this.world = world;
     this.me = kind ? seats[0]! : -1;
-    // They leave each other alone, so that there is always somebody to practise with. Where nobody plays, they only walk about.
-    const temper = { boldness: kind ? BOLDNESS : 0, spares: (id: number) => id !== this.me };
+    // They leave each other alone as long as the player is there, so that there is always somebody to practise with; then they
+    // play it out among themselves. Where nobody plays, they only walk about.
+    const temper = { boldness: kind ? BOLDNESS : 0, spares: (id: number) => id !== this.me && this.isIn };
     this.others = seats.filter((id) => id !== this.me).map((id, i) => [id, new Computer(seed + i, temper)]);
     this.names = new Map(this.others.map(([id], i) => [id, `電腦 ${i + 1}`]));
     hear({ t: 'start', scene: file, mode: mode.id, seconds: mode.seconds, numbers, hz: world.hz, ticksPerSnapshot: 1 });
+  }
+
+  /** Whether the player's own furniture is still whole. */
+  private get isIn() {
+    return this.world.bodies.some((b) => b.id === this.me);
   }
 
   /** How many are left, the player included. */
@@ -97,8 +103,6 @@ export class Practice {
       if (body) intents.set(id, computer.next(world, this.rules, body));
     }
     step(world, this.rules, intents);
-    // Once the player is out, there is nothing to practise any more.
-    if (this.me >= 0 && !world.bodies.some((b) => b.id === this.me)) world.over = true;
     this.explain();
     this.tell();
   }

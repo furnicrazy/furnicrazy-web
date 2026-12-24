@@ -26,7 +26,7 @@ function SignIn() {
             Google 的登入按鈕讀不到。檢查網路，或關掉擋廣告的外掛，再重新整理。
           </p>
         )}
-        {isSigningIn.value && <p role="status">正在確認。伺服器在睡的話，可能要等一分鐘左右…</p>}
+        {isSigningIn.value && <p role="status">正在確認。伺服器在睡的話，可能要等一到兩分鐘…</p>}
         <div ref={place} class="google" hidden={isSigningIn.value} />
         <a href="./">回遊戲</a>
       </section>

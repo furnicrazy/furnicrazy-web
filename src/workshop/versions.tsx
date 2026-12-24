@@ -216,7 +216,7 @@ function useLooking() {
 function Arrived() {
   const isLate = arrivedAt.value !== null && performance.now() - arrivedAt.value > SERVER_LATE_MS;
   const server = {
-    asking: '正在問遊戲伺服器換好了沒有。它如果睡著了，要等一分鐘左右。',
+    asking: '正在問遊戲伺服器換好了沒有。它如果睡著了，要等一到兩分鐘。',
     same: '遊戲伺服器也換好了，現在開始的對戰就會用到。',
     other: isLate ? '遊戲伺服器一直沒有讀到新的數值，可能是它的設定有問題。' : '遊戲伺服器還在用上一份，最多再等 5 分鐘。',
     silent: '問不到遊戲伺服器。它下次醒來時，會自己讀新的數值。',

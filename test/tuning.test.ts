@@ -249,9 +249,20 @@ describe('measuring', () => {
 
   it('knows from how near nobody gets away, which a longer wind-up makes smaller', () => {
     const near = (windup: number) => measure(rulesFor({ fridge: { 'attack.windup.seconds': windup } }), 'fridge').attack!;
-    expect(near(0.2).inescapable).toBeCloseTo(near(0.2).reach, 1);
+    expect(near(0.2).inescapable).toBeGreaterThan(near(0.2).reach);
     expect(near(0.5).inescapable).toBeLessThan(near(0.5).reach);
     expect(near(0.8).inescapable).toBe(0);
+  });
+
+  it('counts on an attacker who keeps coming', () => {
+    const trap = (move: number) => measure(rulesFor({ vacuum: { 'skill.vacuuming.move': move } }), 'vacuum').skill!.inescapable;
+    expect(trap(80)).toBeGreaterThan(trap(0) + 1);
+  });
+
+  it('knows that a narrow blow is stepped aside from, however far it goes', () => {
+    const topple = (angle: number) => measure(rulesFor({ fridge: { 'skill.hit.angle': angle } }), 'fridge').skill!;
+    expect(topple(10).inescapable).toBe(0);
+    expect(topple(60).inescapable).toBeGreaterThan(1);
   });
 
   it('knows what never hurts, and who is not broken within a minute', () => {

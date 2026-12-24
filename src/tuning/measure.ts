@@ -30,7 +30,7 @@ export interface Strike {
   damage: number;
   /** Metres between the two at which it still hurts. */
   reach: number;
-  /** Metres within which it hurts even somebody who runs straight away as soon as they can react. */
+  /** Metres within which it hurts even somebody who runs as soon as they can react, whichever way they go. */
   inescapable: number;
   /** Degrees around the front in which it hurts whoever is at a middling distance, and whoever is right there. */
   spread: number;
@@ -86,6 +86,8 @@ const TOUCHING = 0.05;
 const NOTICED = 0.05;
 /** To see what is coming, think, press a key, and have it reach the server takes about this long. */
 export const REACTION_SECONDS = 0.35;
+/** Ways to run from an attack, in degrees to the side of straight away from it. Straight away comes first: it is what works most often. */
+const ESCAPES = [0, 22.5, -22.5, 45, -45, 67.5, -67.5, 90, -90];
 
 const bounds = new Map<string, Map<string, { least: number; most: number }>>();
 const boundsOf = (owner: string) => {
@@ -144,15 +146,29 @@ interface Use {
   drawn: number;
   shoved: number;
 }
-/** One use against somebody who stands there, or who runs away as soon as they can react. */
-function use(rules: Rules, id: string, slot: Slot, gap: number, { runsAway = false, degrees = 0, settles = 0 } = {}): Use {
+interface Setting {
+  /** The other one runs this way as soon as they can react, with the attacker after them, instead of both standing there. */
+  escape?: number;
+  /** How far to the side of the front the other one stands. */
+  degrees?: number;
+  /** Seconds that are watched afterwards. */
+  settles?: number;
+}
+/** One use of an attack from `gap` metres away. */
+function use(rules: Rules, id: string, slot: Slot, gap: number, { escape, degrees = 0, settles = 0 }: Setting = {}): Use {
   const { world, me, target } = face(rules, id, ORDINARY, gap, undefined, degrees);
   const from = target.x;
   const result: Use = { gap, damage: 0, startsAfter: null, ticks: 0, drawn: 0, shoved: 0 };
   let passed = 0;
+  const angle = ((escape ?? 0) * Math.PI) / 180;
+  const flight: Intent = { mx: Math.cos(angle), my: Math.sin(angle) };
+  const towards = (): Intent => {
+    const far = Math.hypot(target.x - me.x, target.y - me.y) || 1;
+    return { mx: (target.x - me.x) / far, my: (target.y - me.y) / far };
+  };
   const tick = (intent: Intent) => {
-    const away: [number, Intent][] = runsAway && passed >= REACTION_SECONDS * world.hz ? [[target.id, { mx: 1, my: 0 }]] : [];
-    const done = run(world, rules, me, intent, away);
+    const isRunning = escape !== undefined && passed >= REACTION_SECONDS * world.hz;
+    const done = run(world, rules, me, escape === undefined ? intent : { ...intent, ...towards() }, isRunning ? [[target.id, flight]] : []);
     passed++;
     result.damage += done;
     if (done > 0) result.startsAfter ??= passed / world.hz;
@@ -169,24 +185,31 @@ function use(rules: Rules, id: string, slot: Slot, gap: number, { runsAway = fal
   return result;
 }
 /** One use from every distance: who dashes may miss what is right in front and still hit what is farther off. */
-function fromEverywhere(rules: Rules, id: string, slot: Slot, runsAway = false): Use[] {
+function fromEverywhere(rules: Rules, id: string, slot: Slot): Use[] {
   const limit = outermost(rules, id, slot);
   const uses = [];
-  for (let gap = TOUCHING; gap < limit; gap += SCAN) uses.push(use(rules, id, slot, gap, { runsAway }));
+  for (let gap = TOUCHING; gap < limit; gap += SCAN) uses.push(use(rules, id, slot, gap));
   return uses;
 }
 const hurts = (u: Use) => u.damage > 0;
-/** The farthest distance at which something happens, narrowed down to a centimetre. */
-function farthest(rules: Rules, id: string, slot: Slot, uses: Use[], happens: (u: Use) => boolean, runsAway = false): number {
-  const last = uses.findLast(happens);
-  if (!last) return 0;
-  let [near, far] = [last.gap, last.gap + SCAN];
+/** `last` is the farthest of the distances tried at which something happens. Narrows it down to a centimetre. */
+function narrowed(last: number | undefined, happens: (gap: number) => boolean): number {
+  if (last === undefined) return 0;
+  let [near, far] = [last, last + SCAN];
   while (far - near > 0.01) {
     const middle = (near + far) / 2;
-    if (happens(use(rules, id, slot, middle, { runsAway }))) near = middle;
+    if (happens(middle)) near = middle;
     else far = middle;
   }
   return near;
+}
+/** The farthest distance at which one use does something to somebody who stands there. */
+const farthest = (rules: Rules, id: string, slot: Slot, uses: Use[], happens: (u: Use) => boolean) =>
+  narrowed(uses.findLast(happens)?.gap, (gap) => happens(use(rules, id, slot, gap)));
+/** From how near nobody gets away. */
+function trap(rules: Rules, id: string, slot: Slot, uses: Use[]): number {
+  const isTrapped = (gap: number) => ESCAPES.every((escape) => hurts(use(rules, id, slot, gap, { escape })));
+  return narrowed(uses.map((u) => u.gap).findLast(isTrapped), isTrapped);
 }
 const actionOf = (rules: Rules, id: string, slot: Slot) => rules.actions[rules.kinds[id]!.slots[slot] ?? ''];
 
@@ -234,7 +257,7 @@ export function strike(rules: Rules, id: string, slot: Slot): Strike | null {
   return {
     ...outlineOf(uses, action),
     reach: farthest(rules, id, slot, uses, hurts),
-    inescapable: best ? farthest(rules, id, slot, fromEverywhere(rules, id, slot, true), hurts, true) : 0,
+    inescapable: best ? trap(rules, id, slot, uses) : 0,
     spread: spreadAt(hits[Math.floor(hits.length / 2)]),
     spreadNear: spreadAt(hits[0]),
     draws: farthest(rules, id, slot, uses, (u) => u.drawn >= NOTICED),

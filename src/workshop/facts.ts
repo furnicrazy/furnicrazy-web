@@ -71,7 +71,7 @@ function ofStrike(s: Strike, hp: number): Fact[] {
   return [
     { name: '真的打得到多遠', about: '從身體前緣算起，對方站著不動', text: brief(s.reach), unit: '公尺' },
     { name: '打得到的角度', about: '以正前方為中心，對方在這個角度裡才會受傷', text: spreadOf(s), unit: '度' },
-    { name: '逃不掉的距離', about: '對方看到預備動作才走開，離這麼近還是會被打到', text: brief(s.inescapable), unit: '公尺' },
+    { name: '逃不掉的距離', about: '你一直往前追，對方看到預備動作才閃，離這麼近的話往哪邊閃都會被打到', text: brief(s.inescapable), unit: '公尺' },
     ...moving,
     { name: '用一次的傷害', about: '對方站在前面不動，一次總共受到多少', text: brief(damage) },
     { name: '幾次打壞一件', about: `每次都打中，打壞血量 ${brief(hp)} 的傢俱要用幾次`, text: String(usesToBreak(damage, hp)!.uses), unit: '次' },

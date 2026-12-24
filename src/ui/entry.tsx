@@ -70,7 +70,7 @@ export function Entry() {
         {farewell.value && <p class="problem">{REASONS[farewell.value]}</p>}
         {waiting ? (
           <p class="waking" role="status">
-            {returning.value ? '正在回到房間裡你的位置…' : '正在叫醒伺服器，第一次可能要等一分鐘左右。'}
+            {returning.value ? '正在回到房間裡你的位置…' : '正在叫醒伺服器，可能要等一到兩分鐘。'}
           </p>
         ) : (
           <>

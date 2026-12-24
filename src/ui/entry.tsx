@@ -7,7 +7,7 @@ import { Player } from '../play/player.ts';
 import { Practice } from '../play/practice.ts';
 import { HowTo } from './how_to.tsx';
 import { SettingsForm } from './settings_form.tsx';
-import { codeInAddress, connection, enter, farewell, pick, practiceSettings, practise, returning } from './store.ts';
+import { codeInAddress, connection, enter, farewell, pick, practising, practise, returning } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
 
 const REASONS: Record<End, string> = {
@@ -97,7 +97,7 @@ export function Entry() {
             <FurniturePicker chosen={pick.value} />
             <details>
               <summary>練習時的玩法和房子</summary>
-              <SettingsForm values={practiceSettings.value} />
+              <SettingsForm values={practising.value} />
             </details>
           </>
         )}

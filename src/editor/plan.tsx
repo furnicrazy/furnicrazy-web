@@ -1,10 +1,7 @@
 import { useRef } from 'preact/hooks';
 import type { SceneFile } from 'furnicrazy-core';
-import { allObjects } from 'furnicrazy-core/content';
-import { find, footprintOf, objectName, snap, SNAP, type List, type Selected } from './house_file.ts';
+import { find, floorColour, footprintOf, objectName, snap, SNAP, thingColour, type List, type Selected } from './house_file.ts';
 
-const FLOORS: Record<string, string> = { plank: '#e3bd88', tile: '#d9e8e0', tatami: '#c9d394' };
-const colourOf = (id: string) => allObjects.find((o) => o.rules.id === id)?.colours[0] ?? '#ccc';
 const MARGIN = 40;
 
 interface Props {
@@ -98,7 +95,7 @@ export function Plan({ file, storey, selected, select, move, reshape }: Props) {
           y={s.area[1]}
           width={s.area[2]}
           height={s.area[3]}
-          fill={FLOORS[s.look] ?? FLOORS.plank}
+          fill={floorColour(s.look)}
           class={is('surfaces', s.id) ? 'chosen' : ''}
           onPointerDown={grab({ list: 'surfaces', id: s.id })}
         />
@@ -125,7 +122,7 @@ export function Plan({ file, storey, selected, select, move, reshape }: Props) {
         const [x, y, w, d] = footprintOf(o);
         return (
           <g key={o.id} class={is('objects', o.id) ? 'object chosen' : 'object'} onPointerDown={grab({ list: 'objects', id: o.id })}>
-            <rect x={x} y={y} width={w} height={d} fill={colourOf(o.object)} />
+            <rect x={x} y={y} width={w} height={d} fill={thingColour(o.object)} />
             {Math.min(w, d) > 20 && (
               <text x={x + w / 2} y={y + d / 2}>
                 {objectName(o.object)}

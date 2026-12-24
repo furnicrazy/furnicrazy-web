@@ -7,21 +7,16 @@ import { problemsOf } from '../editor/house_file.ts';
 import { inChinese } from '../editor/problems.ts';
 import { changes, DRAFT_NAME, draftFile } from '../tuning/draft.ts';
 import { inWords } from '../tuning/problems.ts';
+import { HousePicker } from './house_picker.tsx';
 import { brought, room, tell } from './store.ts';
 
 /** Name of the house drawn in this browser, if it can be played. */
 const playable = computed(() => (drawnHouse.value && problemsOf(drawnHouse.value).length === 0 ? drawnHouse.value.name : null));
 
-type Choice = Extract<RoomSetting, { kind: 'choice' }>;
-type Amount = Extract<RoomSetting, { kind: 'number' }>;
-
-function ChoiceField({ setting, value, locked }: { setting: Choice; value: SettingValue | undefined; locked: boolean }) {
+function ChoiceField({ setting, value, locked }: { setting: RoomSetting; value: SettingValue | undefined; locked: boolean }) {
   const options = [...setting.options];
   // In a room the server has it; for practice what was made in this browser will do.
-  if (setting.id === 'house') {
-    const own = room.value ? brought.value.house : playable.value;
-    if (own) options.push({ value: OWN, name: own });
-  }
+  if (setting.id === 'house') return <HousePicker value={value} locked={locked} own={room.value ? brought.value.house : playable.value} />;
   if (setting.id === 'numbers') {
     const own = room.value ? brought.value.numbers : changes.value.length > 0 ? DRAFT_NAME : null;
     if (own) options.push({ value: OWN, name: own, about: '不是正式的數值，只有這個房間用。' });
@@ -44,33 +39,13 @@ function ChoiceField({ setting, value, locked }: { setting: Choice; value: Setti
   );
 }
 
-const AmountField = ({ setting, value, locked }: { setting: Amount; value: SettingValue | undefined; locked: boolean }) => (
-  <label class="setting">
-    {setting.name}
-    <input
-      type="range"
-      min={setting.least}
-      max={setting.most}
-      step={setting.step}
-      value={value}
-      disabled={locked}
-      onChange={(e) => tell.setting(setting.id, e.currentTarget.valueAsNumber)}
-    />
-    <output>{value}</output>
-  </label>
-);
-
 /** Made from the list of settings, so a new one appears by itself. */
 export function SettingsForm({ values, locked = false }: { values: Record<string, SettingValue>; locked?: boolean }) {
   return (
     <div class="settings">
-      {roomSettings.map((s) =>
-        s.kind === 'choice' ? (
-          <ChoiceField key={s.id} setting={s} value={values[s.id]} locked={locked} />
-        ) : (
-          <AmountField key={s.id} setting={s} value={values[s.id]} locked={locked} />
-        ),
-      )}
+      {roomSettings.map((s) => (
+        <ChoiceField key={s.id} setting={s} value={values[s.id]} locked={locked} />
+      ))}
     </div>
   );
 }

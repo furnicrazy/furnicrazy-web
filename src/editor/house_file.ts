@@ -1,5 +1,5 @@
 import type { SceneFile } from 'furnicrazy-core';
-import { allObjects, objectRules, problemsWith } from 'furnicrazy-core/content';
+import { allFloors, allObjects, objectRules, problemsWith } from 'furnicrazy-core/content';
 
 /** Everything snaps to this many centimetres. */
 export const SNAP = 10;
@@ -15,11 +15,17 @@ type Wall = SceneFile['walls'][number];
 type Opening = NonNullable<Wall['openings']>[number];
 
 export const LIST_NAMES: Record<List, string> = { surfaces: '地板', walls: '牆', objects: '東西', stairs: '樓梯', zones: '擺放區' };
-export const FLOOR_LOOKS: [string, string][] = [
-  ['plank', '木地板'],
-  ['tile', '磁磚'],
-  ['tatami', '榻榻米'],
-];
+export const FLOOR_LOOKS = allFloors.map((f): [string, string] => [f.id, f.name]);
+const floorColours = new Map(allFloors.map((f) => [f.id, f.colours[0]!]));
+/** The colour that covers most of something, seen from above. */
+const thingColours = new Map(
+  allObjects.map((o) => {
+    const covering = o.patches?.findLast(([along0, across0, along1, across1]) => (along1 - along0) * (across1 - across0) > 0.5);
+    return [o.rules.id, covering?.[4] ?? o.colours[0]];
+  }),
+);
+export const floorColour = (look: string) => floorColours.get(look) ?? '#cccccc';
+export const thingColour = (id: string) => thingColours.get(id) ?? '#cccccc';
 export const objectName = (id: string) => allObjects.find((o) => o.rules.id === id)?.name ?? id;
 
 /** The same check as on the server. */

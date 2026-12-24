@@ -1,12 +1,16 @@
-import { allObjects, type FixedObject } from 'furnicrazy-core/content';
+import { allFloors, allObjects, allWallLooks, type FixedObject, type Floor } from 'furnicrazy-core/content';
 import type { Rect, Scene, Solid } from 'furnicrazy-core';
-import { BufferGeometry, Color, Float32BufferAttribute } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, MathUtils, Matrix4 } from 'three';
+import { modelGeometry, type JointGeometry } from './model_geometry.ts';
 import { Lit } from './sight_shade.ts';
 
 /** x, height, y */
 type Point = [number, number, number];
 
-const PLAIN: Record<string, [top: string, side: string]> = { plaster: ['#fff6e6', '#f0dcc0'], steps: ['#fbdcae', '#c98a50'] };
+const PLAIN: Record<string, [top: string, side: string]> = {
+  steps: ['#fbdcae', '#c98a50'],
+  ...Object.fromEntries(allWallLooks.map((w) => [w.id, [w.top, w.side] as const])),
+};
 const objectOf: Record<string, FixedObject> = Object.fromEntries(allObjects.map((o) => [o.rules.look, o]));
 const coloursOf = (look: string): [string, string] => objectOf[look]?.colours ?? PLAIN[look] ?? ['#ff00ff', '#880088'];
 const EDGE = '#c98a50';
@@ -50,6 +54,24 @@ class MeshBuilder {
     side(x0, y0, x0, y1, [-1, 0, 0]);
   }
 
+  /** Puts a model where a solid is, turned by quarters. */
+  model(joints: Record<string, JointGeometry>, at: Solid, turn: number, lit: Lit, slot: number) {
+    const place = new Matrix4().makeRotationY(-MathUtils.degToRad(turn)).setPosition(at.x, at.bottom, at.y);
+    for (const { fill } of Object.values(joints)) {
+      const g = fill.clone().applyMatrix4(place);
+      const { position, normal, color } = g.attributes;
+      const count = g.index?.count ?? position!.count;
+      for (let i = 0; i < count; i++) {
+        const v = g.index ? g.index.getX(i) : i;
+        this.position.push(position!.getX(v), position!.getY(v), position!.getZ(v));
+        this.normal.push(normal!.getX(v), normal!.getY(v), normal!.getZ(v));
+        this.colour.push(color!.getX(v), color!.getY(v), color!.getZ(v));
+        this.lit.push(lit);
+        this.slot.push(slot);
+      }
+    }
+  }
+
   build() {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(this.position, 3));
@@ -61,30 +83,27 @@ class MeshBuilder {
   }
 }
 
-function tiles([x0, y0, x1, y1]: Rect, w: number, d: number, draw: (area: Rect, column: number, row: number) => void) {
+const floorOf: Record<string, Floor> = Object.fromEntries(allFloors.map((f) => [f.id, f]));
+/** Lays the pieces of a floor in rows. */
+function layFloor(b: MeshBuilder, area: Rect, height: number, look: string) {
+  const { piece, colours, joint, shift = 0 } = floorOf[look] ?? allFloors[0]!;
+  const [x0, y0, x1, y1] = area;
+  const [w, d] = piece;
+  if (joint) b.top(area, height, joint.colour);
+  const lift = joint ? 0.003 : 0;
+  const [beside, between] = joint ? [joint.beside / 2, joint.between / 2] : [0, 0];
   for (let row = 0; y0 + row * d < y1 - 1e-6; row++) {
-    for (let column = 0; x0 + column * w < x1 - 1e-6; column++) {
-      const x = x0 + column * w;
+    const start = x0 - (row % 2 ? shift * w : 0);
+    for (let column = 0; start + column * w < x1 - 1e-6; column++) {
+      const x = Math.max(x0, start + column * w);
       const y = y0 + row * d;
-      draw([x, y, Math.min(x1, x + w), Math.min(y1, y + d)], column, row);
+      const right = Math.min(x1, start + (column + 1) * w);
+      if (right - x < beside * 2 + 1e-3) continue;
+      const r: Rect = [x + beside, y + between, right - beside, Math.min(y1, y + d) - between];
+      if (r[3] > r[1]) b.top(r, height + lift, colours[(column * 3 + row * 7) % colours.length]!);
     }
   }
 }
-
-const PLANKS = ['#e3bd88', '#dcb47d', '#e8c594', '#d9b07a'];
-const FLOORS: Record<string, (b: MeshBuilder, area: Rect, height: number) => void> = {
-  tile: (b, area, h) => tiles(area, 0.5, 0.5, (r, i, j) => b.top(r, h, (i + j) % 2 ? '#e8f0ea' : '#cfe3dc')),
-  tatami: (b, area, h) =>
-    tiles(area, 1.75, 0.9, (r, i, j) => {
-      b.top(r, h, '#7d8f58');
-      b.top([r[0] + 0.02, r[1] + 0.045, r[2] - 0.02, r[3] - 0.045], h + 0.003, (i + j) % 2 ? '#cdd59a' : '#c3cd8d');
-    }),
-  plank: (b, area, h) =>
-    tiles(area, 1.6, 0.25, (r, i, j) => {
-      b.top(r, h, '#c39a68');
-      b.top([r[0], r[1] + 0.008, r[2] - 0.012, r[3]], h + 0.003, PLANKS[(i * 3 + j * 7) % 4]!);
-    }),
-};
 
 const areaOf = (s: Solid): Rect => [s.x - s.hx, s.y - s.hy, s.x + s.hx, s.y + s.hy];
 
@@ -104,7 +123,7 @@ export function houseMesh(scene: Scene, storey: number, slots: Map<string, numbe
     if (s.id.endsWith('.top')) continue;
     floors.add(s.id);
     if (Math.abs(s.top - floor) > 0.01) continue;
-    (FLOORS[s.look] ?? FLOORS.plank!)(b, s.area, s.top);
+    layFloor(b, s.area, s.top, s.look);
   }
   for (const solid of scene.solids) {
     if (floors.has(solid.id) || scene.movers.some((m) => m.id === solid.id)) continue;
@@ -113,8 +132,8 @@ export function houseMesh(scene: Scene, storey: number, slots: Map<string, numbe
     const leadsHere = look === 'steps' && solid.storey === storey - 1 && leadsUp(scene, solid);
     if (solid.storey !== storey && !leadsHere) continue;
     if (look === 'steps') step(b, solid);
-    else if (look === 'plaster' || look === 'house_door') b.block(areaOf(solid), solid.bottom, solid.top, look, Lit.Wall, Lit.Wall, 0);
-    else fixedObject(b, solid, look, slots.get(solid.id)!);
+    else if (look === 'house_door' || !objectOf[look]) b.block(areaOf(solid), solid.bottom, solid.top, look, Lit.Wall, Lit.Wall, 0);
+    else fixedObject(b, solid, look, scene.turns[solid.id] ?? 0, slots.get(solid.id)!);
   }
   return b.build();
 }
@@ -133,10 +152,14 @@ function step(b: MeshBuilder, solid: Solid) {
   b.top(solid.hx > solid.hy ? [x0, y1 - edge, x1, y1] : [x0, y0, x0 + edge, y1], solid.top + 0.004, EDGE);
 }
 
-function fixedObject(b: MeshBuilder, solid: Solid, look: string, slot: number) {
-  const litTop = solid.stand ? Lit.Floor : Lit.Object;
+function fixedObject(b: MeshBuilder, solid: Solid, look: string, turn: number, slot: number) {
+  // What hides nothing is seen like the floor it lies on.
+  const isFlat = !solid.blocksSight;
+  const litTop = solid.stand || isFlat ? Lit.Floor : Lit.Object;
+  const { model } = objectOf[look]!;
+  if (model) return b.model(modelGeometry(model), solid, turn, isFlat ? Lit.Floor : Lit.Object, slot);
   const [x0, y0, x1, y1] = areaOf(solid);
-  b.block([x0, y0, x1, y1], solid.bottom, solid.top, look, litTop, Lit.Object, slot);
+  b.block([x0, y0, x1, y1], solid.bottom, solid.top, look, litTop, isFlat ? Lit.Floor : Lit.Object, slot);
   const lengthwise = solid.hx > solid.hy;
   for (const [a0, c0, a1, c1, colour, lift = 0.004] of objectOf[look]?.patches ?? []) {
     const [u0, v0, u1, v1] = lengthwise ? [a0, c0, a1, c1] : [c0, a0, c1, a1];

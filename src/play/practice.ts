@@ -12,14 +12,14 @@ import {
   type World,
 } from 'furnicrazy-core';
 import {
-  demoHouse,
-  houseById,
+  houseFor,
   makeRules,
   modeFor,
   objectRules,
+  practiceHouse,
   PUBLISHED,
   readyFurniture,
-  usualSettings,
+  practiceSettings,
   type Numbers,
   type SettingValue,
 } from 'furnicrazy-core/content';
@@ -81,13 +81,14 @@ export class Practice {
   /** Without a kind nobody plays: the whole house is shown, for looking on. */
   constructor(kind: string | null, hear: (message: ServerMessage) => void, settings: Record<string, SettingValue> = {}, own: Own = {}) {
     this.hear = hear;
-    const mode = modeFor({ ...usualSettings(), ...settings });
-    const file = own.house ?? houseById(String(settings.house ?? demoHouse.id));
+    const mode = modeFor({ ...practiceSettings(), ...settings });
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    const file = own.house ?? houseFor(String(settings.house ?? practiceHouse.scene.id), seed, readyFurniture().length + 1);
     const numbers = own.numbers ?? PUBLISHED;
     this.rules = makeRules(mode, numbers);
     const kinds = readyFurniture();
     const scene = compileScene(sceneSchema.parse(file), objectRules);
-    const { world, seats } = createMatch(scene, this.rules, kind ? [kind, ...kinds] : kinds, kinds, Math.floor(Math.random() * 2 ** 31));
+    const { world, seats } = createMatch(scene, this.rules, kind ? [kind, ...kinds] : kinds, kinds, seed);
     this.world = world;
     this.me = kind ? seats[0]! : -1;
     this.others = seats.filter((id) => id !== this.me).map((id) => [id, new Wanderer()]);

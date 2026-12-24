@@ -4,6 +4,7 @@ import {
   facingToStep,
   describe,
   sceneSchema,
+  standings,
   step,
   viewOf,
   type Intent,
@@ -73,8 +74,7 @@ export class Practice {
   private inputs: Input[] = [];
   private ack = 0;
   private known = new Set<number>();
-  private told = 0;
-  private readonly names: Map<number, string>;
+  readonly names: ReadonlyMap<number, string>;
   private sinceEnd = 0;
   private quietUntil = 0;
 
@@ -105,7 +105,7 @@ export class Practice {
 
   tick() {
     const { world } = this;
-    if (world.winners) return this.end();
+    if (world.over) return this.end();
     const intents = new Map<number, Intent>();
     const input = this.inputs.shift();
     if (input) {
@@ -132,17 +132,11 @@ export class Practice {
   /** The last hit is shown for a moment before the results are. */
   private end() {
     if (++this.sinceEnd !== AFTERMATH_SECONDS * this.world.hz) return;
-    const { winners, out, debris, bodies } = this.world;
-    const kindOf = (id: number) => (debris.find((d) => d.id === id) ?? bodies.find((b) => b.id === id))!.kind;
-    let place = 1;
-    const places = [...out, winners!.filter((id) => !out.flat().includes(id))]
-      .reverse()
-      .filter((group) => group.length > 0)
-      .flatMap((group) => {
-        const shared = group.map((id) => ({ player: id === this.me ? 0 : id, name: this.names.get(id) ?? '你', kind: kindOf(id), place }));
-        place += group.length;
-        return shared;
-      });
+    const places = standings(this.world, this.rules).map(({ body, ...how }) => ({
+      ...how,
+      player: body === this.me ? 0 : body,
+      name: this.names.get(body) ?? '你',
+    }));
     this.hear({ t: 'over', places });
   }
 
@@ -157,10 +151,20 @@ export class Practice {
     this.known = ids;
     const debris = (view ? view.debris : world.debris).map(({ kind, x, y, z, ux, uy }) => ({ kind, x, y, z, facing: facingToStep(ux, uy) }));
     const movers = (view ? view.movers : world.movers).map(({ id, open, opening }): [string, number, boolean] => [id, open, opening]);
-    this.hear({ t: 'snap', tick: world.tick, ack: this.ack, spare: 0, me: body ? structuredClone(body) : null, on, off, debris, movers });
-    const out = world.out.flat();
+    this.hear({
+      t: 'snap',
+      tick: world.tick,
+      ack: this.ack,
+      spare: 0,
+      me: body ? structuredClone(body) : null,
+      broke: world.broke[this.me] ?? 0,
+      on,
+      off,
+      debris,
+      movers,
+    });
     const left = world.bodies.filter((b) => b.actor).length;
-    for (const id of out.slice(this.told)) this.hear({ t: 'out', player: id === this.me ? 0 : id, left });
-    this.told = out.length;
+    for (const e of world.events)
+      if (e.type === 'eliminated') this.hear({ t: 'out', player: e.body === this.me ? 0 : e.body, left, yours: e.by.includes(this.me) });
   }
 }

@@ -18,8 +18,7 @@ const REASONS: Record<End, string> = {
   restarting: '伺服器剛剛更新，請重新開房間。',
   version: '遊戲更新了，請重新整理頁面。',
   bad: '連線出了問題，請再試一次。',
-  busy: '現在房間都開滿了，過一會兒再試。',
-  idle: '房間太久沒有人動，讓給別人用了。再開一個就好。',
+  busy: '現在同時在線上的人太多，過一會兒再試。',
   updating: '伺服器正在更新，過幾分鐘再試。',
   unreachable: '連不上伺服器。檢查網路後再試一次。',
 };
@@ -29,10 +28,15 @@ function Diorama() {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let client: MatchClient | null = null;
-    const house = new Practice(null, (m) => {
-      if (m.t === 'start') client = new MatchClient(m, () => {});
-      else if (m.t === 'snap') client!.receive(m);
-    });
+    const forever = { seconds: '0' };
+    const house = new Practice(
+      null,
+      (m) => {
+        if (m.t === 'start') client = new MatchClient(m, () => {});
+        else if (m.t === 'snap') client!.receive(m);
+      },
+      forever,
+    );
     const began = performance.now();
     const drift = () => {
       const t = (performance.now() - began) / 9000;

@@ -25,6 +25,7 @@ interface Hud {
   pulling: number | null;
   /** Seconds until the match is over, or null without a limit. */
   secondsLeft: number | null;
+  points: number;
 }
 const hud = signal<Hud | null>(null);
 
@@ -43,6 +44,7 @@ function readHud(client: MatchClient): Hud | null {
       door: null,
       pulling: null,
       secondsLeft: client.secondsLeft,
+      points: client.points,
     };
   const actor = self.actor!;
   const kind = rules.kinds[self.kind]!;
@@ -70,6 +72,7 @@ function readHud(client: MatchClient): Hud | null {
     door: door && doorVerb(door),
     pulling,
     secondsLeft: client.secondsLeft,
+    points: client.points,
   };
 }
 
@@ -113,7 +116,7 @@ function TurnHint() {
 }
 
 /** From here on the clock stands out. */
-const HURRY_SECONDS = 30;
+const HURRY_SECONDS = 10;
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 function Menu() {
@@ -180,11 +183,13 @@ export function Match({ client }: { client: MatchClient }) {
       {(left.value !== null || h?.secondsLeft != null) && (
         <p class={h?.secondsLeft != null && h.secondsLeft <= HURRY_SECONDS ? 'left hurry' : 'left'}>
           {h?.secondsLeft != null && <time>{clock(h.secondsLeft)}</time>}
+          {h && <b>{h.points} 分</b>}
           {left.value !== null && <span>剩下 {left.value} 個玩家</span>}
         </p>
       )}
       {h && ring !== null && <div class="ring" style={{ '--done': `${ring * 100}%` }} />}
-      {h?.door && !isTouch.value && (
+      {h?.secondsLeft === 0 && <p class="hint-bubble">時間到，正在算分…</p>}
+      {h?.door && h.secondsLeft !== 0 && !isTouch.value && (
         <p class="hint-bubble">
           按住 {keyName(b.use)} {h.door}，放開就停{h.pulling !== null && '，方向鍵可以換方向'}
         </p>

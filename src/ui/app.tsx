@@ -5,11 +5,14 @@ import { Lobby } from './lobby.tsx';
 import { Match } from './match.tsx';
 import { connection, isHost, leave, match, over, players, practice, practise, screen, tell, trying, you } from './store.ts';
 
+/** More names than this do not fit a heading. */
+const MOST_NAMES = 3;
 function verdict() {
   const first = over.value!.filter((p) => p.place === 1);
   const mine = first.some((p) => p.player === you.value);
-  if (first.length > 1) return mine ? '你撐到最後，並列第一！' : `${first.map((p) => p.name).join('、')} 並列第一`;
-  return mine ? '你贏了！' : `${first[0]?.name ?? '沒有人'}贏了`;
+  if (first.length === 1) return mine ? '你贏了！' : `${first[0]!.name}贏了`;
+  if (mine) return '你並列第一！';
+  return first.length <= MOST_NAMES ? `${first.map((p) => p.name).join('、')}並列第一` : `${first.length} 個人並列第一`;
 }
 
 function Results() {
@@ -25,7 +28,8 @@ function Results() {
                 {p.name}
                 {!practice.value && p.player === you.value && '（你）'}
               </b>
-              <span>{characters[p.kind]!.name}</span>
+              <strong>{p.points} 分</strong>
+              <small>{[characters[p.kind]!.name, ...(p.broke > 0 ? [`打壞 ${p.broke} 個`] : []), p.survived ? '活到最後' : '被打壞了'].join('・')}</small>
             </li>
           ))}
         </ol>

@@ -30,6 +30,8 @@ export const players = signal<LobbyPlayer[]>([]);
 export const settings = signal<Record<string, SettingValue>>({});
 /** Names of the house and of the tuned numbers that the host has brought, if any. */
 export const brought = signal<{ house: string | null; numbers: string | null }>({ house: null, numbers: null });
+/** While the room waits for its turn to play: rooms ahead, and the seconds it takes at most. */
+export const queue = signal<{ ahead: number; seconds: number | null } | null>(null);
 /** What practice is played with. */
 export const practising = signal(practiceSettings());
 export const isTouch = signal(matchMedia('(pointer: coarse)').matches);
@@ -57,7 +59,7 @@ void readNewest();
 let link: Connection | null = null;
 let lineId = 0;
 const say = (line: Omit<Line, 'id'>) => (lines.value = [...lines.value, { ...line, id: ++lineId }].slice(-60));
-const nameOf = (id: number) => (id === you.value ? '你' : (players.value.find((p) => p.id === id)?.name ?? '有人'));
+const nameOf = (id: number) => (id === you.value ? '你' : (players.value.find((p) => p.id === id)?.name ?? practice.value?.names.get(id) ?? '有人'));
 
 function receive(message: ServerMessage) {
   switch (message.t) {
@@ -73,10 +75,15 @@ function receive(message: ServerMessage) {
       settings.value = message.settings;
       brought.value = { house: message.ownHouse, numbers: message.ownNumbers };
       pick.value = message.pick;
+      queue.value = message.waiting ? (queue.value ?? { ahead: 0, seconds: null }) : null;
       if (message.phase !== 'match') match.value = null;
       if (message.phase === 'lobby') over.value = null;
       return;
+    case 'queue':
+      queue.value = { ahead: message.ahead, seconds: message.seconds };
+      return;
     case 'start':
+      queue.value = null;
       over.value = null;
       left.value = players.value.length;
       focus.value = 'match';
@@ -89,7 +96,11 @@ function receive(message: ServerMessage) {
       return match.value?.receive(message);
     case 'out':
       left.value = message.left;
-      say({ from: '', text: `${nameOf(message.player)}被打壞了，剩下 ${message.left} 個`, kind: 'news' });
+      say({
+        from: '',
+        text: `${message.yours ? `你打壞了${nameOf(message.player)}，加 ${match.value?.rules.mode.points.broke ?? 1} 分` : `${nameOf(message.player)}被打壞了`}，剩下 ${message.left} 個`,
+        kind: 'news',
+      });
       return;
     case 'over':
       hasPlayed();
@@ -106,7 +117,7 @@ function receive(message: ServerMessage) {
 }
 
 /** After these there is no such room any more. */
-const GONE: End[] = ['unknown_room', 'idle', 'restarting'];
+const GONE: End[] = ['unknown_room', 'restarting'];
 export function enter(name: string, code?: string, seat?: string) {
   keepText('furnicrazy.name', name);
   farewell.value = null;
@@ -147,7 +158,8 @@ export function tryIfAsked() {
   if (!kind || !mode || !from || !allFurniture.some((f) => f.id === kind)) return;
   trying.value = from;
   pick.value = kind;
-  practising.value = { ...practiceSettings(), numbers: OWN, ...(allowedValue('mode', mode) && { mode }) };
+  // Whoever tries numbers out is not to be hurried.
+  practising.value = { ...practiceSettings(), numbers: OWN, seconds: '0', ...(allowedValue('mode', mode) && { mode }) };
   practise();
 }
 
@@ -164,6 +176,7 @@ function reset() {
   over.value = null;
   room.value = null;
   connection.value = null;
+  queue.value = null;
   players.value = [];
   history.replaceState(null, '', '#/');
 }
@@ -201,6 +214,7 @@ export const tell = {
   },
   bring: (what: 'house' | 'numbers', text: string) => link!.bring(what, text),
   start: () => link?.send({ t: 'start' }),
+  stay: () => link?.send({ t: 'stay' }),
   lobby: () => link?.send({ t: 'lobby' }),
   chat: (text: string) => link?.send({ t: 'chat', text }),
 };

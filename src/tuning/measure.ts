@@ -6,6 +6,7 @@ import {
   sceneSchema,
   step,
   toTicks,
+  withoutEnd,
   type ActionDef,
   type Body,
   type Intent,
@@ -98,13 +99,12 @@ const bounded = (numbers: Numbers): Numbers =>
     }),
   );
 
-/** The rules with `numbers`, for one or two on an empty floor: nobody wins. */
+/** The rules with `numbers`, for one or two on an empty floor, without an end. */
 export function rulesFor(numbers: Numbers): Rules {
   const allowed = bounded(numbers);
-  const rules = makeRules(classic, allowed);
+  const rules = withoutEnd(makeRules(classic, allowed));
   const { mass, speed, turn, stepUp, hp } = tuned(allowed, classic).shared;
   rules.kinds[ORDINARY] = { ...rules.kinds[BODY_OF]!, id: ORDINARY, mass, speed, turn, stepUp, hp };
-  for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
   return rules;
 }
 

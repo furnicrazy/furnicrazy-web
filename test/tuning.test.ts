@@ -353,7 +353,7 @@ describe('practice', () => {
     for (let i = 0; i < 100; i++) practice.tick();
     const over = heard.filter((m) => m.t === 'over');
     expect(over).toHaveLength(1);
-    expect(over[0]!.places[0]).toMatchObject({ player: 0, name: '你', kind: 'sofa', place: 1 });
+    expect(over[0]!.places[0]).toMatchObject({ player: 0, name: '你', kind: 'sofa', place: 1, points: 6, broke: 4, survived: true });
     expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.name.startsWith('對手'))).toBe(true);
   });
 });

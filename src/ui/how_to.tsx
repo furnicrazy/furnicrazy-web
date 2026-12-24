@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
-import { dialsOf, OWN } from 'furnicrazy-core/content';
+import { dialsOf, modeFor, OWN, pointsInWords } from 'furnicrazy-core/content';
 import { ACTIONS, keyName } from '../play/keys.ts';
 import { published } from '../tuning/published.ts';
 import { isNew } from './newcomer.ts';
-import { bindings, isTouch, pick, room, settings } from './store.ts';
+import { bindings, isTouch, pick, practising, room, settings } from './store.ts';
 
 /** The game in a few sentences. Whatever depends on numbers or keys says what holds right now. */
 export function HowTo() {
@@ -11,12 +11,17 @@ export function HowTo() {
   // A room may play with numbers of its own, which nobody but the host has.
   const isUsual = !room.value || settings.value.numbers !== OWN;
   const own = Object.fromEntries(dialsOf(pick.value, published.value).map((d) => [d.key, d.value]));
+  const mode = modeFor(room.value ? settings.value : practising.value);
   const key = (id: (typeof ACTIONS)[number]['id']) => <kbd>{keyName(bindings.value[id])}</kbd>;
   return (
     <details class="how-to" open={open}>
       <summary>怎麼玩</summary>
       <ol>
-        <li>你是一件傢俱，混在一屋子一樣的假傢俱裡。最後留下的人獲勝。</li>
+        <li>你是一件傢俱，混在一屋子一樣的假傢俱裡，要找出其他玩家打壞他們。</li>
+        <li>
+          {mode.seconds !== null && `一場 ${mode.seconds < 120 ? `${mode.seconds} 秒` : `${mode.seconds / 60} 分鐘`}。`}
+          {pointsInWords(mode)}
+        </li>
         <li>一動就會長出眼睛，看得到你的人都會發現。</li>
         <li>
           停下來{isTouch.value ? '按「躲」' : <>按 {key('hide')}</>}，{isUsual ? `${own.hideSeconds} 秒` : '過一會兒'}

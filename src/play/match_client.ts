@@ -13,6 +13,7 @@ import {
   step,
   storeyOf,
   toTicks,
+  withoutEnd,
   type Body,
   type Intent,
   type Rules,
@@ -81,10 +82,8 @@ export class MatchClient {
   constructor(start: Start, send: (message: Input) => void) {
     this.start = start;
     this.send = send;
-    // When the match ends and who has won is for the server to say; here only one player is known at all.
-    const rules = makeRules({ ...modeById(start.mode), seconds: null }, start.numbers);
-    for (const v of Object.values(rules.victories)) rules.victories[v.name] = { ...v, decide: () => null };
-    this.rules = rules;
+    // When the match ends and who has how many points is for the server to say; here only one player is known at all.
+    this.rules = withoutEnd(makeRules(modeById(start.mode), start.numbers));
     this.scene = compileScene(sceneSchema.parse(start.scene), objectRules);
     this.world = createWorld(this.scene, 0);
     this.world.hz = start.hz;
@@ -104,6 +103,10 @@ export class MatchClient {
   }
   get hz() {
     return this.start.hz;
+  }
+  /** Points so far. Those for being whole at the end come at the end. */
+  get points() {
+    return (this.latest?.broke ?? 0) * this.rules.mode.points.broke;
   }
   /** Seconds until the match is over, or null if it has no limit. */
   get secondsLeft() {

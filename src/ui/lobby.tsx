@@ -6,7 +6,7 @@ import { FurniturePicker } from './picker.tsx';
 import { HowTo } from './how_to.tsx';
 import { OwnHouse, OwnNumbers, SettingsForm } from './settings_form.tsx';
 import { Volume } from './volume.tsx';
-import { isHost, isTouch, leave, pick, players, room, settings, tell, you } from './store.ts';
+import { isHost, isTouch, leave, pick, players, queue, room, settings, tell, you } from './store.ts';
 
 function Invitation() {
   const [copied, setCopied] = useState(false);
@@ -33,11 +33,25 @@ function Invitation() {
 
 const state = (p: (typeof players.value)[number]) => (p.host ? '房主' : !p.here ? '離線' : p.ready ? '好了' : '還在選');
 
+const lasts = (seconds: number) => (seconds < 120 ? `${seconds} 秒` : `${Math.ceil(seconds / 60)} 分鐘`);
+/** Why it does not begin although the host has pressed the button. */
+function Turn() {
+  const { ahead, seconds } = queue.value!;
+  return (
+    <p class="hint queue" role="status">
+      伺服器一次只跑得動幾場，現在都在玩。
+      {ahead > 0 && `前面還有 ${ahead} 個房間。`}
+      輪到你們會自動開始{seconds === null ? '。' : `，最慢再等 ${lasts(seconds)}。`}
+    </p>
+  );
+}
+
 export function Lobby() {
   const here = players.value.filter((p) => p.here);
   const me = players.value.find((p) => p.id === you.value);
   const waitingFor = here.filter((p) => !p.ready && !p.host);
   const enough = here.length >= classic.players[0];
+  const allReady = enough && waitingFor.length === 0;
   const hint = !enough
     ? '至少要兩個人才能開始，把連結傳給朋友。'
     : waitingFor.length > 0
@@ -69,11 +83,19 @@ export function Lobby() {
       <section class="card">
         <FurniturePicker chosen={pick.value} />
         <p class="note">選了什麼只有你自己看得到。</p>
-        <p class="hint" role="status">
-          {hint}
-        </p>
-        {isHost.value ? (
-          <button type="button" class="main" disabled={!enough || waitingFor.length > 0} onClick={tell.start}>
+        {queue.value && allReady ? (
+          <Turn />
+        ) : (
+          <p class="hint" role="status">
+            {hint}
+          </p>
+        )}
+        {isHost.value && queue.value ? (
+          <button type="button" onClick={tell.stay}>
+            先不要開始
+          </button>
+        ) : isHost.value ? (
+          <button type="button" class="main" disabled={!allReady} onClick={tell.start}>
             開始
           </button>
         ) : (

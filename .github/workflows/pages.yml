@@ -23,9 +23,11 @@ jobs:
       - run: npm run lint
       - run: npm test
       # The address of the game server is a repository variable: without it the page could not connect to anything.
+      # So is the page's client id at Google, which is no secret; without it nobody gets into the back office.
       - run: test -n "$VITE_SERVER" && npm run build
         env:
           VITE_SERVER: ${{ vars.VITE_SERVER }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

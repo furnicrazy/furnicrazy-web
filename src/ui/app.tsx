@@ -29,7 +29,13 @@ function Results() {
                 {!practice.value && p.player === you.value && '（你）'}
               </b>
               <strong>{p.points} 分</strong>
-              <small>{[characters[p.kind]!.name, ...(p.broke > 0 ? [`打壞 ${p.broke} 個`] : []), p.survived ? '活到最後' : '被打壞了'].join('・')}</small>
+              <small>
+                {[
+                  characters[p.kind]!.name,
+                  ...(p.broke > 0 ? [`打壞 ${p.broke} 個`] : []),
+                  p.unbroken ? '整場沒壞過' : p.survived ? '活到最後' : '被打壞了',
+                ].join('・')}
+              </small>
             </li>
           ))}
         </ol>

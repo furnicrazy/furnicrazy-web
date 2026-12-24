@@ -392,6 +392,7 @@ describe('practice', () => {
       points: readyFurniture().length + 2,
       broke: readyFurniture().length,
       survived: true,
+      unbroken: false,
     });
     expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.name.startsWith('電腦'))).toBe(true);
   });

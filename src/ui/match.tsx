@@ -77,7 +77,8 @@ function readHud(client: MatchClient): Hud | null {
   else if (id === 'door.slide') state = '正在拉門，放開才看得到後面';
   else if (diving !== null) state = cover === 'none' ? '可以鑽到別的傢俱底下，時間到就躲在那裡' : `在底下，${COVERED[cover]}`;
   else if (cover !== 'none') state = `在底下，眼睛還開著，${COVERED[cover]}`;
-  if (safe > 0 && id !== 'door.slide') state = `修好了！${Math.ceil(safe)} 秒內打不壞，可以走動和拉門，還不能攻擊和躲`;
+  if (safe > 0 && actor.hidden) state = `躲好了，再閃 ${Math.ceil(safe)} 秒就跟假傢俱一樣`;
+  else if (safe > 0 && !actor.action) state = `修好了！${Math.ceil(safe)} 秒內打不壞，可以走動、躲和拉門，還不能攻擊`;
   const { world } = client as unknown as { world: World };
   const door = channel ? null : reachableMover(world, self);
   const pulling = id === 'door.slide' ? (door?.open ?? null) : null;

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { classic, OWN } from 'furnicrazy-core/content';
+import { isOpen, problem } from '../account/account.ts';
 import { Chat } from './chat.tsx';
 import { KeySettings } from './key_settings.tsx';
 import { FurniturePicker } from './picker.tsx';
@@ -77,7 +78,15 @@ export function Lobby() {
         </ul>
         <SettingsForm values={settings.value} locked={!isHost.value} />
         {isHost.value && <OwnHouse />}
-        {isHost.value && <OwnNumbers />}
+        {isHost.value && isOpen.value && <OwnNumbers />}
+        {isHost.value && !isOpen.value && problem.value && (
+          <p class="problem" role="alert">
+            {problem.value}
+            <a href="workshop.html" target="_blank" rel="noreferrer">
+              到傢俱後台登入
+            </a>
+          </p>
+        )}
         {!isHost.value && settings.value.numbers === OWN && <p class="note">這個房間用的不是正式的數值，傢俱可能跟平常不一樣。</p>}
       </section>
       <section class="card">

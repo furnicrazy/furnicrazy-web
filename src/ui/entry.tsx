@@ -1,3 +1,4 @@
+import { isOpen } from '../account/account.ts';
 import { recallText } from '../kept.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { End } from '../net/connection.ts';
@@ -107,7 +108,7 @@ export function Entry() {
         )}
         <p class="links">
           <a href="editor.html">畫自己的房子</a>
-          <a href="workshop.html">傢俱後台</a>
+          {isOpen.value && <a href="workshop.html">傢俱後台</a>}
         </p>
       </form>
     </main>

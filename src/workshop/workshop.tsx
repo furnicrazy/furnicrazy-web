@@ -3,6 +3,9 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { allFurniture, SHARED, type Furniture } from 'furnicrazy-core/content';
+import { account, signOut } from '../account/account.ts';
+import { Gate } from '../account/gate.tsx';
+import { forgetChoice } from '../account/google.ts';
 import { characters } from '../render/looks.ts';
 import { thumbnails } from '../render/thumbnails.ts';
 import { canRedo, canUndo, changes, isKept, mistakes, redo, undo } from '../tuning/draft.ts';
@@ -212,6 +215,19 @@ function Header() {
       <a class="back" href="./">
         回遊戲
       </a>
+      {account.value && (
+        <button
+          type="button"
+          class="quiet out"
+          title={account.value.email}
+          onClick={() => {
+            forgetChoice();
+            signOut();
+          }}
+        >
+          登出
+        </button>
+      )}
       <div class="actions">
         <button type="button" disabled={!canUndo.value} onClick={undo}>
           復原
@@ -327,4 +343,9 @@ function Office() {
   );
 }
 
-render(<Office />, document.getElementById('app')!);
+render(
+  <Gate>
+    <Office />
+  </Gate>,
+  document.getElementById('app')!,
+);

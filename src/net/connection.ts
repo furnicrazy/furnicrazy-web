@@ -1,11 +1,9 @@
 import { Packr } from 'msgpackr';
 import { CORE_VERSION, PROTOCOL, type ClientMessage, type Farewell, type ServerMessage } from 'furnicrazy-core/protocol';
 import { freeSeat, keepSeat } from './seats.ts';
+import { server, WAKING_SECONDS } from './server.ts';
 
 const packr = new Packr({ useRecords: false });
-const server = new URL((import.meta.env?.VITE_SERVER as string | undefined) ?? 'http://localhost:8080');
-/** A sleeping server needs about a minute. */
-const WAKING_SECONDS = 100;
 const RETRY_SECONDS = [0.5, 1, 2, 4, 8, 8, 8, 8];
 
 /** Why it ended. `updating`: the page is newer than the server, which will follow in a few minutes. */
@@ -121,12 +119,16 @@ export class Connection {
   }
 
   /** Sends a file: a house or tuned numbers. Returns what is wrong with it, or an empty list. */
-  async bring(what: 'house' | 'numbers', text: string): Promise<string[]> {
+  async bring(what: 'house' | 'numbers', text: string, headers: Record<string, string> = {}): Promise<string[]> {
     const address = new URL(`/rooms/${this.room}/${what}`, server);
-    const response = await fetch(address, { method: 'POST', body: text, headers: { 'content-type': 'application/json', 'x-seat': this.seat ?? '' } });
+    const response = await fetch(address, {
+      method: 'POST',
+      body: text,
+      headers: { 'content-type': 'application/json', 'x-seat': this.seat ?? '', ...headers },
+    });
     const { issues } = (await response.json()) as { issues?: string[] };
     if (response.ok) return [];
-    return issues && issues.length > 0 ? issues : ['refused'];
+    return issues && issues.length > 0 ? issues : [response.status === 401 ? 'signed out' : 'refused'];
   }
 
   /** Leaves on purpose: nobody waits for this player to come back. */

@@ -2,6 +2,7 @@ import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { OWN, roomSettings, type RoomSetting, type SettingValue } from 'furnicrazy-core/content';
+import { isOpen } from '../account/account.ts';
 import { drawnHouse } from '../editor/drawn_house.ts';
 import { problemsOf } from '../editor/house_file.ts';
 import { inChinese } from '../editor/problems.ts';
@@ -18,7 +19,7 @@ function ChoiceField({ setting, value, locked }: { setting: RoomSetting; value: 
   // In a room the server has it; for practice what was made in this browser will do.
   if (setting.id === 'house') return <HousePicker value={value} locked={locked} own={room.value ? brought.value.house : playable.value} />;
   if (setting.id === 'numbers') {
-    const own = room.value ? brought.value.numbers : changes.value.length > 0 ? DRAFT_NAME : null;
+    const own = room.value ? brought.value.numbers : isOpen.value && changes.value.length > 0 ? DRAFT_NAME : null;
     if (own) options.push({ value: OWN, name: own, about: '不是正式的數值，只有這個房間用。' });
     // Without a choice there is nothing to show.
     else return null;

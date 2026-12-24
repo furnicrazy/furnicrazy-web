@@ -11,6 +11,7 @@ const FILE: [RegExp, (...found: string[]) => string][] = [
   [/^the file is not valid JSON$/, () => '這不是數值檔案，或是內容不完整。'],
   [/^the file is larger than (\d+) KiB$/, (most) => `檔案太大，最多 ${most} KB。`],
   [/^too many files at once$/, () => '傳得太快了，等幾秒再試。'],
+  [/^signed out$/, () => '登入已經過期。請到傢俱後台重新登入，再回來帶入。'],
   [/^refused$/, () => '伺服器沒有接受。只有房主在等待室裡可以換。'],
 ];
 /** What the check of a tuning says, for people. */

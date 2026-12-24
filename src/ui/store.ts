@@ -1,4 +1,5 @@
 import { computed, signal } from '@preact/signals';
+import { passHeader, passRefused } from '../account/account.ts';
 import { drawnHouse } from '../editor/drawn_house.ts';
 import { keepText, recallText } from '../kept.ts';
 import { allFurniture, allowedValue, OWN, practiceSettings, type SettingValue } from 'furnicrazy-core/content';
@@ -212,7 +213,12 @@ export const tell = {
     if (room.value) link?.send({ t: 'setting', id, value });
     else practising.value = { ...practising.value, [id]: value };
   },
-  bring: (what: 'house' | 'numbers', text: string) => link!.bring(what, text),
+  async bring(what: 'house' | 'numbers', text: string) {
+    if (what === 'house') return link!.bring(what, text);
+    const issues = await link!.bring(what, text, passHeader());
+    if (issues.includes('signed out')) passRefused();
+    return issues;
+  },
   start: () => link?.send({ t: 'start' }),
   stay: () => link?.send({ t: 'stay' }),
   lobby: () => link?.send({ t: 'lobby' }),

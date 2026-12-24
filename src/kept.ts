@@ -21,6 +21,14 @@ export function keepText(key: string, text: string, store = lasting): boolean {
   }
 }
 
+export function forget(key: string, store = lasting) {
+  try {
+    store().removeItem(key);
+  } catch {
+    // Then nothing was kept either.
+  }
+}
+
 /** Null if there is nothing, or nothing that can be read. Whoever asks has to look at what they get: it may be from another version. */
 export function recall(key: string, store = lasting): unknown {
   try {

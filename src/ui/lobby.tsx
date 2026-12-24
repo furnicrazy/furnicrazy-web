@@ -47,6 +47,53 @@ function Turn() {
   );
 }
 
+const SLOTS = Array.from({ length: classic.players[1] }, (_, at) => at);
+/** One of the eight places: somebody, a computer, or nobody. The host puts computers in and takes them out by pressing it. */
+function Slot({ at }: { at: number }) {
+  const p = players.value.find((x) => x.slot === at);
+  if (p && !p.computer) {
+    return (
+      <li class={p.ready || p.host ? 'ready' : ''}>
+        <span>{p.name}</span>
+        <em>
+          {p.id === you.value && '你・'}
+          {state(p)}
+        </em>
+      </li>
+    );
+  }
+  const name = p?.name ?? '空位';
+  const look = p ? 'computer' : 'free';
+  if (!isHost.value) return <li class={look}>{name}</li>;
+  return (
+    <li class={look}>
+      <button type="button" onClick={() => tell.slot(at, !p)}>
+        <span>{name}</span>
+        <em>{p ? '拿掉' : '放電腦'}</em>
+      </button>
+    </li>
+  );
+}
+/** All empty places at once. */
+function AllSlots() {
+  const taken = players.value.map((p) => p.slot);
+  const computers = players.value.filter((p) => p.computer);
+  return (
+    <div class="row">
+      <button
+        type="button"
+        disabled={taken.length === SLOTS.length}
+        onClick={() => SLOTS.filter((at) => !taken.includes(at)).forEach((at) => tell.slot(at, true))}
+      >
+        空位都放電腦
+      </button>
+      <button type="button" disabled={computers.length === 0} onClick={() => computers.forEach((p) => tell.slot(p.slot, false))}>
+        電腦都拿掉
+      </button>
+    </div>
+  );
+}
+
 export function Lobby() {
   const here = players.value.filter((p) => p.here);
   const me = players.value.find((p) => p.id === you.value);
@@ -54,7 +101,7 @@ export function Lobby() {
   const enough = here.length >= classic.players[0];
   const allReady = enough && waitingFor.length === 0;
   const hint = !enough
-    ? '至少要兩個人才能開始，把連結傳給朋友。'
+    ? '至少要兩個才能開始。把連結傳給朋友，或點空位放電腦。'
     : waitingFor.length > 0
       ? `還在等 ${waitingFor.map((p) => p.name).join('、')}`
       : '大家都好了。';
@@ -65,17 +112,12 @@ export function Lobby() {
         <h2>
           玩家 {here.length}／{classic.players[1]}
         </h2>
-        <ul>
-          {players.value.map((p) => (
-            <li key={p.id} class={p.ready || p.host ? 'ready' : ''}>
-              <span>
-                {p.name}
-                {p.id === you.value && '（你）'}
-              </span>
-              <em>{state(p)}</em>
-            </li>
+        <ol class="slots">
+          {SLOTS.map((at) => (
+            <Slot key={at} at={at} />
           ))}
-        </ul>
+        </ol>
+        {isHost.value && <AllSlots />}
         <SettingsForm values={settings.value} locked={!isHost.value} />
         {isHost.value && <OwnHouse />}
         {isHost.value && isOpen.value && <OwnNumbers />}

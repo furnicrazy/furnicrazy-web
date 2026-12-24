@@ -261,14 +261,43 @@ kbd {
 .lobby .card.people {
   grid-column: span 6;
 }
-.people ul {
+.slots {
   display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
-.people li {
+/* A place looks the same whether it can be pressed or not. */
+.slots li:not(:has(button)),
+.slots button {
   display: flex;
   justify-content: space-between;
-  padding: 7px 2px;
-  border-bottom: 1px solid var(--line);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 5px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+}
+.slots span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slots em {
+  flex: none;
+  font-size: 0.9rem;
+}
+.slots .free:not(:has(button)),
+.slots .free button {
+  border-style: dashed;
+  background: none;
+  color: var(--soft-ink);
+}
+.slots .computer:not(:has(button)),
+.slots .computer button {
+  background: #e3eef0;
 }
 .people em {
   font-style: normal;

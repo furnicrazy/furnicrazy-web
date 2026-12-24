@@ -1,5 +1,6 @@
 import {
   compileScene,
+  Computer,
   createMatch,
   facingToStep,
   describe,
@@ -37,39 +38,15 @@ export interface Own {
   numbers?: Numbers | null;
 }
 
-/** Somebody to practise with: wanders about, hides for a while, hits the player who comes close. They leave each other alone. */
-class Wanderer {
-  private until = 2 + Math.random() * 6;
-  private awake = false;
-  private way: Intent = { mx: 0, my: 0 };
-
-  next(world: World, body: number, player: number): Intent {
-    const now = world.tick / world.hz;
-    const me = world.bodies.find((b) => b.id === body)!;
-    if (now > this.until) {
-      this.awake = !this.awake;
-      this.until = now + 4 + Math.random() * (this.awake ? 5 : 3);
-      if (!this.awake) return { mx: 0, my: 0, press: 'hide' };
-      this.turn();
-    }
-    if (!this.awake) return { mx: 0, my: 0 };
-    if (Math.random() < 0.02) this.turn();
-    const near = world.bodies.some((b) => b.id === player && !b.actor!.hidden && Math.hypot(b.x - me.x, b.y - me.y) < 1.8);
-    return near && Math.random() < 0.03 ? { ...this.way, press: 'attack' } : this.way;
-  }
-
-  private turn() {
-    const angle = Math.random() * 2 * Math.PI;
-    this.way = { mx: Math.cos(angle), my: Math.sin(angle) };
-  }
-}
+/** Whoever practises is left some time to try things out. */
+const BOLDNESS = 0.3;
 
 /** A match in this page alone, spoken to through the same messages as a match on the server. */
 export class Practice {
   private readonly rules: Rules;
   private readonly world: World;
   private readonly me: number;
-  private readonly others: [body: number, wanderer: Wanderer][];
+  private readonly others: [body: number, computer: Computer][];
   private readonly hear: (message: ServerMessage) => void;
   private inputs: Input[] = [];
   private ack = 0;
@@ -91,8 +68,10 @@ export class Practice {
     const { world, seats } = createMatch(scene, this.rules, kind ? [kind, ...kinds] : kinds, kinds, seed);
     this.world = world;
     this.me = kind ? seats[0]! : -1;
-    this.others = seats.filter((id) => id !== this.me).map((id) => [id, new Wanderer()]);
-    this.names = new Map(this.others.map(([id], i) => [id, `對手 ${i + 1}`]));
+    // They leave each other alone, so that there is always somebody to practise with. Where nobody plays, they only walk about.
+    const temper = { boldness: kind ? BOLDNESS : 0, spares: (id: number) => id !== this.me };
+    this.others = seats.filter((id) => id !== this.me).map((id, i) => [id, new Computer(seed + i, temper)]);
+    this.names = new Map(this.others.map(([id], i) => [id, `電腦 ${i + 1}`]));
     hear({ t: 'start', scene: file, mode: mode.id, seconds: mode.seconds, numbers, hz: world.hz, ticksPerSnapshot: 1 });
   }
 
@@ -113,8 +92,13 @@ export class Practice {
       const { mx, my, press, use } = input;
       intents.set(this.me, { mx, my, press, use });
     }
-    for (const [id, wanderer] of this.others) if (world.bodies.some((b) => b.id === id)) intents.set(id, wanderer.next(world, id, this.me));
+    for (const [id, computer] of this.others) {
+      const body = world.bodies.find((b) => b.id === id);
+      if (body) intents.set(id, computer.next(world, this.rules, body));
+    }
     step(world, this.rules, intents);
+    // Once the player is out, there is nothing to practise any more.
+    if (this.me >= 0 && !world.bodies.some((b) => b.id === this.me)) world.over = true;
     this.explain();
     this.tell();
   }

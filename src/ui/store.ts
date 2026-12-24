@@ -219,6 +219,7 @@ export const tell = {
     if (issues.includes('signed out')) passRefused();
     return issues;
   },
+  slot: (at: number, computer: boolean) => link?.send({ t: 'slot', at, computer }),
   start: () => link?.send({ t: 'start' }),
   stay: () => link?.send({ t: 'stay' }),
   lobby: () => link?.send({ t: 'lobby' }),

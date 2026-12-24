@@ -168,9 +168,9 @@ describe('what is wrong with a file', () => {
   it('is said in words, never in the words of the program', () => {
     const file = (numbers: unknown) => JSON.stringify({ format: 'tuning', formatVersion: 1, name: 'x', numbers });
     const said = (text: string) => readTuning(text).issues.map(inWords);
-    expect(said(file({ sofa: { speed: 99 } }))).toEqual(['沙發的「身體：走路速度」要在 0.5 到 6 之間。']);
-    expect(said(file({ sofa: { speed: '3' } }))).toEqual(['沙發的「身體：走路速度」要填數字。']);
-    expect(said(file({ sofa: { 'attack.active.dash': 5 } }))).toEqual(['沙發衝得太快：0.35 秒最多衝 3.66 公尺。請縮短距離，或把出招時間加長。']);
+    expect(said(file({ sofa: { speed: 99 } }))).toEqual(['單人座沙發的「身體：走路速度」要在 0.5 到 6 之間。']);
+    expect(said(file({ sofa: { speed: '3' } }))).toEqual(['單人座沙發的「身體：走路速度」要填數字。']);
+    expect(said(file({ sofa: { 'attack.active.dash': 5 } }))).toEqual(['單人座沙發衝得太快：0.35 秒最多衝 3.66 公尺。請縮短距離，或把出招時間加長。']);
     expect(said(file({ vacuum: { 'attack.grind.damage': 999 } }))).toEqual(['吸塵器的「攻擊・貼著磨：傷害」要在 0 到 100 之間。']);
     for (const text of ['{', 'null', '[]', file({ sofa: 3 }), file(3), '{"format":"scene"}', file({ ghost: { hp: 1 } })]) {
       for (const line of said(text)) expect(/^[^a-z]+$/i.test(line.replace(/「ghost.hp」/, '')), line).toBe(true);
@@ -292,10 +292,10 @@ describe('hints about odd numbers', () => {
     ]);
   });
   it('tell when the adult could not catch somebody', () => {
-    expect(odditiesOfAdult(3.8, [{ name: '沙發', speed: 2.6 }])).toEqual([]);
+    expect(odditiesOfAdult(3.8, [{ name: '單人座沙發', speed: 2.6 }])).toEqual([]);
     expect(
       odditiesOfAdult(2, [
-        { name: '沙發', speed: 2.6 },
+        { name: '單人座沙發', speed: 2.6 },
         { name: '圓凳', speed: 3 },
       ])[0],
     ).toMatchObject({ keys: ['speed'], text: expect.stringContaining('圓凳') });

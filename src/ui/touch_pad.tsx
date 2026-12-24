@@ -44,6 +44,28 @@ function Stick() {
   );
 }
 
+/** Slides the door for as long as the thumb is on it. */
+function Door({ name }: { name: string }) {
+  const end = () => void (touch.use = false);
+  useEffect(() => end, []);
+  return (
+    <button
+      type="button"
+      class="thumb use"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        touch.use = true;
+      }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {name}
+    </button>
+  );
+}
+
 interface Buttons {
   attack: number;
   skill: number | null;
@@ -70,7 +92,7 @@ export function TouchPad({ attack, skill, door }: Buttons) {
     <>
       <Stick />
       <div class="thumbs">
-        {door && button('use', door)}
+        {door && <Door name={door} />}
         {skill !== null && button('skill', '特殊', skill)}
         {button('hide', '躲')}
         {button('jump', '跳')}

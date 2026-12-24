@@ -311,7 +311,7 @@ export class Bench {
     const { me } = this;
     const running = me?.actor?.action;
     const place = { x: me?.x ?? MIDDLE, y: me?.y ?? MIDDLE, z: me?.z ?? 0, ux: me?.ux ?? 0, uy: me?.uy ?? 1 };
-    if (!running || running.id === 'hide') this.marked = place;
+    if (!running || running.id.endsWith('.hide')) this.marked = place;
     if (this.markedFor.rules !== this.rules || this.markedFor.shown !== this.options.marks) {
       this.markedFor = { rules: this.rules, shown: this.options.marks };
       clear(this.marks);

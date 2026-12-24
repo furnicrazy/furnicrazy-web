@@ -14,7 +14,6 @@ import { Volume } from './volume.tsx';
 
 interface Hud {
   alive: boolean;
-  health: number;
   state: string;
   /** 0-1 for something that takes time and can be broken off, otherwise null. */
   progress: number | null;
@@ -22,12 +21,14 @@ interface Hud {
   /** Null if the furniture has none. */
   skill: number | null;
   door: string | null;
+  /** How far the door that is being pulled is open. */
+  pulling: number | null;
   /** Seconds until the match is over, or null without a limit. */
   secondsLeft: number | null;
 }
 const hud = signal<Hud | null>(null);
 
-const doorVerb = (door: Mover) => (door.open >= 1 || (door.open > 0 && !door.opening) ? '關門' : '拉門');
+const doorVerb = (door: Mover) => (door.open >= 1 || (door.open > 0 && !door.opening) ? '關門' : '開門');
 
 function readHud(client: MatchClient): Hud | null {
   if (!client.ready) return null;
@@ -35,12 +36,12 @@ function readHud(client: MatchClient): Hud | null {
   if (!self)
     return {
       alive: false,
-      health: 0,
       state: client.storeys > 1 ? '你被打壞了。移動可以看其他人，跳可以看另一層樓。' : '你被打壞了。移動可以看其他人。',
       progress: null,
       attack: 0,
       skill: null,
       door: null,
+      pulling: null,
       secondsLeft: client.secondsLeft,
     };
   const actor = self.actor!;
@@ -51,21 +52,23 @@ function readHud(client: MatchClient): Hud | null {
     if (!action) return null;
     return (actor.cooldowns[action] ?? 0) / hz / (rules.actions[action]!.cooldown || 1);
   };
-  const channel = actor.action && (id === 'hide' || id === 'door.slide') ? rules.actions[id]!.phases[0]! : null;
+  const channel = actor.action && id.endsWith('.hide') ? rules.actions[id]!.phases[0]! : null;
   let state = '現身中，大家都看得到你的眼睛';
   if (actor.hidden) state = '躲藏中，看起來跟假傢俱一樣';
   else if (id.endsWith('.dizzy')) state = '摔暈了，動不了';
-  else if (id === 'hide') state = '正在躲回去，別動';
-  else if (id === 'door.slide') state = '正在拉門，還看不到後面';
-  const door = channel ? null : reachableMover((client as unknown as { world: World }).world, self);
+  else if (id.endsWith('.hide')) state = '正在躲回去，別動';
+  else if (id === 'door.slide') state = '正在拉門，放開才看得到後面';
+  const { world } = client as unknown as { world: World };
+  const door = channel ? null : reachableMover(world, self);
+  const pulling = id === 'door.slide' ? (door?.open ?? null) : null;
   return {
     alive: true,
-    health: Math.max(0, actor.hp / kind.hp),
     state,
     progress: channel ? actor.action!.ticks / (channel.seconds * hz) : null,
     attack: waiting('attack') ?? 0,
     skill: waiting('skill'),
     door: door && doorVerb(door),
+    pulling,
     secondsLeft: client.secondsLeft,
   };
 }
@@ -137,7 +140,7 @@ function Menu() {
 }
 
 /** A keyboard on a tablet works next to the thumbs. */
-const merged = (a: Intent, b: Intent): Intent => ({ ...(a.mx || a.my ? a : b), press: a.press ?? b.press });
+const merged = (a: Intent, b: Intent): Intent => ({ ...(a.mx || a.my ? a : b), press: a.press ?? b.press, use: a.use || b.use });
 
 export function Match({ client }: { client: MatchClient }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -167,6 +170,7 @@ export function Match({ client }: { client: MatchClient }) {
   }, [client]);
   const h = hud.value;
   const b = bindings.value;
+  const ring = h?.progress ?? h?.pulling ?? null;
   return (
     <main class={isTouch.value ? 'match touch' : 'match'}>
       <canvas ref={canvas} class="stage" />
@@ -179,10 +183,10 @@ export function Match({ client }: { client: MatchClient }) {
           {left.value !== null && <span>剩下 {left.value} 個玩家</span>}
         </p>
       )}
-      {h?.progress != null && <div class="ring" style={{ '--done': `${h.progress * 100}%` }} />}
+      {h && ring !== null && <div class="ring" style={{ '--done': `${ring * 100}%` }} />}
       {h?.door && !isTouch.value && (
         <p class="hint-bubble">
-          按 {keyName(b.use)} {h.door}
+          按住 {keyName(b.use)} {h.door}，放開就停{h.pulling !== null && '，方向鍵可以換方向'}
         </p>
       )}
       {h && (
@@ -190,9 +194,6 @@ export function Match({ client }: { client: MatchClient }) {
           <p>{h.state}</p>
           {h.alive && (
             <>
-              <div class="health" role="meter" aria-label="血量" aria-valuenow={Math.round(h.health * 100)}>
-                <div style={{ width: `${h.health * 100}%` }} />
-              </div>
               {!isTouch.value && (
                 <div class="pips">
                   <Pip name="攻擊" code={b.attack} waiting={h.attack} />

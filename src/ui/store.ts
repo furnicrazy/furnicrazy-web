@@ -78,7 +78,7 @@ function receive(message: ServerMessage) {
       return;
     case 'start':
       over.value = null;
-      left.value = null;
+      left.value = players.value.length;
       focus.value = 'match';
       match.value = new MatchClient(message, (input) => link?.send(input));
       speaker.play('begin');
@@ -96,7 +96,7 @@ function receive(message: ServerMessage) {
       match.value = null;
       return;
     case 'chat':
-      say({ from: message.from, text: message.text, kind: message.dead ? 'dead' : 'chat' });
+      say({ from: message.from, text: message.text, kind: message.dead ? 'dead' : message.from ? 'chat' : 'news' });
       return;
     case 'bye':
       return;
@@ -184,6 +184,7 @@ export function practise() {
     practiceSettings.value,
     { house: house === OWN ? drawnHouse.value : null, numbers: numbers === OWN ? draft.value : published.value },
   );
+  left.value = local.players;
   focus.value = 'match';
   practice.value = local;
   match.value = client;

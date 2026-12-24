@@ -74,7 +74,7 @@ describe('the draft', () => {
     page.turn('sofa', 'speed', 2);
     page.turn('sofa', 'hp', 150);
     page.publish({ fridge: { hp: 200 } });
-    expect(page.list()).toEqual(['sofa.hp 100→150', 'sofa.speed 2.6→2']);
+    expect(page.list()).toEqual(['sofa.hp 1→150', 'sofa.speed 2.6→2']);
     page.undo();
     // The fridge does not turn up as a change that nobody made.
     expect(page.list()).toEqual(['sofa.speed 2.6→2']);
@@ -96,9 +96,9 @@ describe('the draft', () => {
     page.turn('sofa', 'hp', 150);
     local.setItem('furnicrazy.tuning', JSON.stringify({ numbers: { sofa: { hp: 150 }, fridge: { hp: 200 } }, basedOn: {} }));
     for (const heard of listeners) heard({ key: 'furnicrazy.tuning' });
-    expect(page.list()).toEqual(['sofa.hp 100→150', 'fridge.hp 100→200']);
+    expect(page.list()).toEqual(['sofa.hp 1→150', 'fridge.hp 1→200']);
     page.undo();
-    expect(page.list()).toEqual(['sofa.hp 100→150']);
+    expect(page.list()).toEqual(['sofa.hp 1→150']);
   });
 
   it('can still be undone after it was published, one step at a time', async () => {
@@ -108,9 +108,9 @@ describe('the draft', () => {
     page.publish({ sofa: { hp: 150 }, pouf: { hp: 80 } });
     expect(page.list()).toEqual([]);
     page.undo();
-    expect(page.list()).toEqual(['pouf.hp 80→100']);
+    expect(page.list()).toEqual(['pouf.hp 80→1']);
     page.undo();
-    expect(page.list()).toEqual(['sofa.hp 150→100', 'pouf.hp 80→100']);
+    expect(page.list()).toEqual(['sofa.hp 150→1', 'pouf.hp 80→1']);
     expect(page.canUndo.value).toBe(false);
     page.redo();
     page.redo();
@@ -125,7 +125,7 @@ describe('the draft', () => {
     local.setItem('furnicrazy.tuning', JSON.stringify({ numbers: { sofa: { hp: 150 } }, basedOn: {} }));
     for (const heard of listeners) heard({ key: 'furnicrazy.tuning' });
     page.undo();
-    expect(page.list()).toEqual(['sofa.hp 100→150', 'pouf.hp 100→80']);
+    expect(page.list()).toEqual(['sofa.hp 1→150', 'pouf.hp 1→80']);
     page.undo();
     page.undo();
     expect(page.list()).toEqual([]);
@@ -229,6 +229,6 @@ describe('the published numbers', () => {
     page.publish({ sofa: { hp: 80 } });
     expect(page.publish({ sofa: { hp: 9999 } })).toBe(false);
     expect(page.published.value).toEqual({ sofa: { hp: 80 } });
-    expect(publishedProblem.value).toEqual(['sofa.hp: must be from 20 to 400']);
+    expect(publishedProblem.value).toEqual(['sofa.hp: must be from 1 to 400']);
   });
 });

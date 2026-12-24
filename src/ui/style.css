@@ -335,17 +335,6 @@ kbd {
   display: grid;
   gap: 8px;
 }
-.health {
-  height: 12px;
-  border-radius: 6px;
-  background: #e8dac3;
-  overflow: hidden;
-}
-.health div {
-  height: 100%;
-  background: #57b97a;
-  transition: width 0.15s;
-}
 .pips {
   display: flex;
   flex-wrap: wrap;

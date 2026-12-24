@@ -26,6 +26,7 @@ import {
 import type { ClientMessage, ServerMessage, WireBody } from 'furnicrazy-core/protocol';
 
 const AFTERMATH_SECONDS = 2;
+const QUIET_SECONDS = 5;
 
 type Input = Extract<ClientMessage, { t: 'in' }>;
 
@@ -35,25 +36,25 @@ export interface Own {
   numbers?: Numbers | null;
 }
 
-/** Somebody to practise with: wanders about, hides for a while, hits what comes close. */
+/** Somebody to practise with: wanders about, hides for a while, hits the player who comes close. They leave each other alone. */
 class Wanderer {
   private until = 2 + Math.random() * 6;
   private awake = false;
   private way: Intent = { mx: 0, my: 0 };
 
-  next(world: World, body: number): Intent {
+  next(world: World, body: number, player: number): Intent {
     const now = world.tick / world.hz;
     const me = world.bodies.find((b) => b.id === body)!;
     if (now > this.until) {
       this.awake = !this.awake;
-      this.until = now + 4 + Math.random() * (this.awake ? 4 : 9);
+      this.until = now + 4 + Math.random() * (this.awake ? 5 : 3);
       if (!this.awake) return { mx: 0, my: 0, press: 'hide' };
       this.turn();
     }
     if (!this.awake) return { mx: 0, my: 0 };
     if (Math.random() < 0.02) this.turn();
-    const near = world.bodies.some((b) => b !== me && b.actor && !b.actor.hidden && Math.hypot(b.x - me.x, b.y - me.y) < 1.8);
-    return near && Math.random() < 0.05 ? { ...this.way, press: 'attack' } : this.way;
+    const near = world.bodies.some((b) => b.id === player && !b.actor!.hidden && Math.hypot(b.x - me.x, b.y - me.y) < 1.8);
+    return near && Math.random() < 0.03 ? { ...this.way, press: 'attack' } : this.way;
   }
 
   private turn() {
@@ -75,6 +76,7 @@ export class Practice {
   private told = 0;
   private readonly names: Map<number, string>;
   private sinceEnd = 0;
+  private quietUntil = 0;
 
   /** Without a kind nobody plays: the whole house is shown, for looking on. */
   constructor(kind: string | null, hear: (message: ServerMessage) => void, settings: Record<string, SettingValue> = {}, own: Own = {}) {
@@ -93,6 +95,11 @@ export class Practice {
     hear({ t: 'start', scene: file, mode: mode.id, seconds: mode.seconds, numbers, hz: world.hz, ticksPerSnapshot: 1 });
   }
 
+  /** How many are left, the player included. */
+  get players() {
+    return this.world.bodies.filter((b) => b.actor).length;
+  }
+
   input = (message: Input) => void this.inputs.push(message);
 
   tick() {
@@ -102,11 +109,23 @@ export class Practice {
     const input = this.inputs.shift();
     if (input) {
       this.ack = input.seq;
-      intents.set(this.me, input.press ? { mx: input.mx, my: input.my, press: input.press } : { mx: input.mx, my: input.my });
+      const { mx, my, press, use } = input;
+      intents.set(this.me, { mx, my, press, use });
     }
-    for (const [id, wanderer] of this.others) if (world.bodies.some((b) => b.id === id)) intents.set(id, wanderer.next(world, id));
+    for (const [id, wanderer] of this.others) if (world.bodies.some((b) => b.id === id)) intents.set(id, wanderer.next(world, id, this.me));
     step(world, this.rules, intents);
+    this.explain();
     this.tell();
+  }
+
+  /** Hitting a decoy achieves nothing, which is hard to tell from missing until one knows. */
+  private explain() {
+    const { world } = this;
+    const hits = world.bodies.find((b) => b.id === this.me)?.actor?.action?.hits ?? {};
+    const isFake = world.bodies.some((b) => !b.actor && !b.npc && b.hitTick === world.tick && b.id in hits);
+    if (!isFake || world.tick < this.quietUntil) return;
+    this.quietUntil = world.tick + QUIET_SECONDS * world.hz;
+    this.hear({ t: 'chat', from: '', text: '這件是假的，打不壞，只會被推開。會長眼睛的才是對手。', dead: false });
   }
 
   /** The last hit is shown for a moment before the results are. */
@@ -136,7 +155,7 @@ export class Practice {
     const off = [...this.known].filter((id) => !ids.has(id));
     this.known = ids;
     const debris = (view ? view.debris : world.debris).map(({ kind, x, y, z, ux, uy }) => ({ kind, x, y, z, facing: facingToStep(ux, uy) }));
-    const movers = (view ? view.movers : world.movers).map(({ id, open }): [string, number] => [id, open]);
+    const movers = (view ? view.movers : world.movers).map(({ id, open, opening }): [string, number, boolean] => [id, open, opening]);
     this.hear({ t: 'snap', tick: world.tick, ack: this.ack, spare: 0, me: body ? structuredClone(body) : null, on, off, debris, movers });
     const out = world.out.flat();
     const left = world.bodies.filter((b) => b.actor).length;

@@ -1,4 +1,4 @@
-import type { Intent } from 'furnicrazy-core';
+import type { Intent, World } from 'furnicrazy-core';
 import type { ClientMessage, ServerMessage, Snapshot } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
 import { MatchClient } from '../src/play/match_client.ts';
@@ -103,5 +103,32 @@ describe('keys', () => {
     expect([changed.attack, changed.skill]).toEqual(['KeyX', 'KeyZ']);
     expect(new Set(Object.values(changed)).size).toBe(ACTIONS.length);
     expect(rebind(changed, 'jump', 'Enter')).toEqual(changed);
+  });
+});
+
+describe('practice', () => {
+  /** Puts `target` right in front of the player, who attacks it once. */
+  const hit = (isPlayer: boolean) => {
+    const told: ServerMessage[] = [];
+    const practice = new Practice('fridge', (m) => told.push(m), {}, usualNumbers);
+    const { world, me } = practice as unknown as { world: World; me: number };
+    const own = world.bodies.find((b) => b.id === me)!;
+    const target = world.bodies.find((b) => b !== own && Boolean(b.actor) === isPlayer)!;
+    Object.assign(own, { x: 8, y: 6.4, z: 0, support: 'living', ux: 1, uy: 0 });
+    Object.assign(target, { x: 8.85, y: 6.4, z: 0, support: 'living' });
+    world.bodies = world.bodies.filter((b) => b === own || b === target || Math.hypot(b.x - 8, b.y - 6.4) > 3);
+    practice.input({ t: 'in', seq: 1, mx: 0, my: 0, press: 'attack' });
+    for (let i = 0; i < 30; i++) practice.tick();
+    return { told, isStanding: world.bodies.includes(target) };
+  };
+  it('lets an opponent be broken with one hit', () => {
+    const { told, isStanding } = hit(true);
+    expect(isStanding).toBe(false);
+    expect(told.some((m) => m.t === 'out')).toBe(true);
+  });
+  it('says so when what was hit is a decoy', () => {
+    const { told, isStanding } = hit(false);
+    expect(isStanding).toBe(true);
+    expect(told.filter((m) => m.t === 'chat')).toHaveLength(1);
   });
 });

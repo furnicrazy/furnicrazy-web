@@ -59,7 +59,6 @@ export function odditiesOf(dials: DialValue[], measured: Measured | null, { fram
     if (slot === 'attack' && harm.length > 0 && hurts.length === 0) odd.push({ keys: harm.map((d) => d.key).reverse(), text: '傷害都是 0，打不壞任何人。' });
     if (!strike) continue;
     if (hurts.length > 0 && strike.damage === 0) odd.push({ keys: hurts, text: '照現在的數字，站在正前方也打不到人。' });
-    if (strike.damage >= hp) odd.push({ keys: hurts, text: `用一次就能打壞血量 ${hp} 的傢俱。` });
     if (sight !== undefined && strike.reach > sight) odd.push({ keys: ['sight', ...hurts], text: '打得到的地方，比看得到的還遠。' });
     if (strike.damage > 0 && strike.again - strike.lasts < 0.15) odd.push({ keys: [`${slot}.cooldown`], text: '幾乎沒有冷卻，可以一直打不停。' });
     const needed = secondsFor(strike, hp);

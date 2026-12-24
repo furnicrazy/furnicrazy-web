@@ -147,10 +147,11 @@ export class MatchClient {
   /** Takes over what the server says and runs the unanswered inputs on top of it. */
   private predictAgain(snapshot: Snapshot) {
     const old = this.me && { x: this.me.x, y: this.me.y, z: this.me.z };
-    for (const [id, open] of snapshot.movers) {
+    for (const [id, open, opening] of snapshot.movers) {
       const mover = this.world.movers.find((m) => m.id === id);
       if (!mover) continue;
       mover.open = open;
+      mover.opening = opening;
       const panel = panelOf(this.world, mover);
       panel.x = mover.homeX + mover.travelX * open;
       panel.y = mover.homeY + mover.travelY * open;
@@ -178,8 +179,8 @@ export class MatchClient {
     return makeBody(this.rules.kinds[kind]!, track.id, x, y, z, 'unknown', stepToFacing(facing), null);
   }
 
-  private runStep({ mx, my, press }: Intent) {
-    step(this.world, this.rules, new Map([[this.me!.id, press ? { mx, my, press } : { mx, my }]]));
+  private runStep({ mx, my, press, use }: Intent) {
+    step(this.world, this.rules, new Map([[this.me!.id, { mx, my, press, use }]]));
   }
 
   /** One tick of the player's own time. */
@@ -328,7 +329,7 @@ export class MatchClient {
     const length = def.phases[action.phase]?.seconds ?? 1;
     const at = action.phase + Math.min(1, action.progress + later / length);
     // The clip for hiding spends its first half with open eyes.
-    if (action.id === 'hide') return { motion: 'hide', at: at * 2 };
+    if (action.id.endsWith('.hide')) return { motion: 'hide', at: at * 2 };
     const motion = action.id.split('.').at(-1)!;
     return motion === 'jump' ? { motion, at, amp: this.rules.kinds[kind]!.hop } : { motion, at };
   }

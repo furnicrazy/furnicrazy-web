@@ -81,11 +81,21 @@ export const FACTS: Record<string, (tried: Tried, id: string) => Fact[]> = {
     const uses = attackersOf(numbers).flatMap((a) => usesToBreak(a.attack.damage, hp)?.uses ?? []);
     return [
       { name: '走 5 公尺', about: '在空地上', text: brief(measured.walk), unit: '秒' },
+      { name: '轉半圈', about: '往反方向走的時候', text: brief(180 / valueOf(numbers, id, 'turn')), unit: '秒' },
       { name: '挨幾次攻擊會壞', about: '被做好的傢俱用普通攻擊打中', ...(uses.length > 0 ? { text: span(uses), unit: '次' } : { text: '不會壞' }) },
       { name: '推著別人走多快', about: '推一件一般的傢俱', text: brief(measured.pushes), unit: '公尺／秒' },
       { name: '被人推著走多快', about: '被一件一般的傢俱推', text: brief(measured.pushed), unit: '公尺／秒' },
     ];
   },
+  躲藏和拉門: ({ numbers }, id) => [
+    {
+      name: '躲好之前，別人走得到',
+      about: '躲到一半會被看見，這段時間別人用一般速度能走多遠',
+      text: brief(valueOf(numbers, id, 'hideSeconds') * valueOf(numbers, SHARED, 'speed')),
+      unit: '公尺',
+    },
+    { name: '拉開一半的門', about: '一直按住', text: brief(valueOf(numbers, id, 'doorSeconds') / 2), unit: '秒' },
+  ],
   視野({ numbers }, id) {
     const [sight, eye] = [valueOf(numbers, id, 'sight'), valueOf(numbers, id, 'eye')];
     return [

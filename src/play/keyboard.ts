@@ -1,7 +1,8 @@
 import type { Intent } from 'furnicrazy-core';
 import { actionOf, type Action, type Bindings } from './keys.ts';
 
-const WAYS: Action[] = ['up', 'down', 'left', 'right'];
+/** What goes on for as long as the key is down. */
+const HELD: Action[] = ['up', 'down', 'left', 'right', 'use'];
 
 /** Turns keys into intents. Goes by the place of a key, so it also works while an input method is switched on. */
 export class Keyboard {
@@ -25,7 +26,7 @@ export class Keyboard {
     if (!action) return;
     event.preventDefault();
     if (event.repeat) return;
-    if (WAYS.includes(action)) this.held.add(action);
+    if (HELD.includes(action)) this.held.add(action);
     else this.pressed = action as Intent['press'];
   };
 
@@ -44,6 +45,7 @@ export class Keyboard {
     }
     const on = (a: Action) => (this.held.has(a) ? 1 : 0);
     const intent: Intent = { mx: on('right') - on('left'), my: on('down') - on('up') };
+    if (this.held.has('use')) intent.use = true;
     if (this.pressed) intent.press = this.pressed;
     this.pressed = undefined;
     return intent;

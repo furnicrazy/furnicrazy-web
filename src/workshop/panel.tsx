@@ -11,7 +11,7 @@ import { DialRow } from './dial_row.tsx';
 import { changedOf, demonstrationOf, dials, isFurniture, lookAt, mistakeOf, oddities, owner, publishedDials, sharedDials, show, turnedOf } from './state.ts';
 
 /** In the order they are usually asked for; anything new comes after. */
-const ORDER = ['身體', '攻擊', '特殊攻擊', '視野', '跳', '摔下來'];
+const ORDER = ['身體', '攻擊', '特殊攻擊', '躲藏和拉門', '視野', '跳', '摔下來'];
 export const byGroup = (a: string, b: string) => {
   const place = (name: string) => (ORDER.includes(name) ? ORDER.indexOf(name) : ORDER.length);
   return place(a) - place(b);

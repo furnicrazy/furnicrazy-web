@@ -89,7 +89,7 @@ describe('differences', () => {
     const list = differences({ sofa: { hp: 80 } }, { shared: { speed: 3 }, sofa: { speed: 2 } });
     expect(list.map((d) => [d.owner, d.dial.key, d.from, d.to, d.follows])).toEqual([
       ['shared', 'speed', 2.6, 3, false],
-      ['sofa', 'hp', 80, 100, true],
+      ['sofa', 'hp', 80, 1, true],
       ['sofa', 'speed', 2.6, 2, false],
     ]);
   });
@@ -254,9 +254,10 @@ describe('measuring', () => {
   it('knows what never hurts, and who is not broken within a minute', () => {
     expect(measure(usual, 'pouf').skill).toMatchObject({ damage: 0, startsAfter: null, reach: 0 });
     expect(measure(usual, 'sofa').skill).toBeNull();
-    const weak = rulesFor({ sofa: { 'attack.hit.damage': 1 } });
+    const weak = rulesFor({ shared: { hp: 100 }, sofa: { 'attack.hit.damage': 1 } });
     expect(secondsToBreak(weak, 'sofa', 'pouf', 2)).toBeNull();
-    const seconds = secondsToBreak(usual, 'sofa', 'pouf', 2)!;
+    expect(secondsToBreak(usual, 'sofa', 'pouf', 2)).toBeLessThan(1.5);
+    const seconds = secondsToBreak(rulesFor({ shared: { hp: 100 } }), 'sofa', 'pouf', 2)!;
     // Five hits, one every three seconds or so.
     expect(seconds).toBeGreaterThan(11);
     expect(seconds).toBeLessThan(14);
@@ -273,7 +274,6 @@ describe('hints about odd numbers', () => {
   });
   it('point at the number that causes it', () => {
     expect(hints({ sofa: { 'attack.windup.seconds': 0.1 } })).toEqual([['attack.windup.seconds', '預備不到 0']]);
-    expect(hints({ sofa: { 'attack.hit.damage': 100 } })).toEqual([['attack.hit.damage', '用一次就能打']]);
     expect(hints({ sofa: { sight: 2 } }).map(([key]) => key)).toEqual(['sight']);
     expect(hints({ sofa: { sight: 8 } }).map(([key]) => key)).toEqual(['sight']);
     expect(hints({ sofa: { 'attack.cooldown': 0 } }).map(([key]) => key)).toEqual(['attack.cooldown']);

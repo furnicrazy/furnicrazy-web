@@ -1,5 +1,5 @@
 import { createWorld, makeActor, makeBody, type Rules, step, strokesOf, type World } from 'furnicrazy-core';
-import { dialsOf, fullName, type Numbers, onlyChanges, readTuning, readyFurniture } from 'furnicrazy-core/content';
+import { classic, dialsOf, fullName, type Numbers, onlyChanges, readTuning, readyFurniture } from 'furnicrazy-core/content';
 import type { ServerMessage } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
 import { detach, differences, rebase, release, restore, toFile, toPublish, turnTo } from '../src/tuning/change.ts';
@@ -366,12 +366,12 @@ describe('practice', () => {
     const { world, me } = practice as unknown as { world: World; me: number };
     const overs = () => heard.flatMap((m) => (m.t === 'over' ? [m.places] : []));
     world.damage.push({ to: me, by: 0, amount: 1e6, cause: 'test' });
-    for (let i = 0; i < 64 * 30 && overs().length === 0; i++) {
+    for (let i = 0; i < (classic.seconds! + 4) * 30 && overs().length === 0; i++) {
       practice.tick();
-      if (practice.players > 1 && world.tick < 60 * 30) expect(overs()).toEqual([]);
+      if (practice.players > 1 && world.tick < classic.seconds! * 30) expect(overs()).toEqual([]);
     }
     const [places] = overs();
-    expect(practice.players === 1 || world.tick === 60 * 30).toBe(true);
+    expect(practice.players === 1 || world.tick === classic.seconds! * 30).toBe(true);
     expect(places!.at(-1)).toMatchObject({ player: 0, name: '你', points: 0, survived: false });
   });
 

@@ -12,11 +12,17 @@ class Store {
   }
   numbers = (key: string) => JSON.parse(this.kept.get(key) ?? 'null') as { numbers: Numbers; basedOn: Numbers } | null;
 }
+/** Whatever is published at the moment must not matter here. */
+function freshStore() {
+  const store = new Store();
+  store.setItem('furnicrazy.published', JSON.stringify({ numbers: {}, sureUntil: 0 }));
+  return store;
+}
 let local: Store;
 let tab: Store;
 let listeners: ((e: { key: string }) => void)[];
 beforeEach(() => {
-  [local, tab, listeners] = [new Store(), new Store(), []];
+  [local, tab, listeners] = [freshStore(), new Store(), []];
   vi.stubGlobal('localStorage', local);
   vi.stubGlobal('sessionStorage', tab);
   vi.stubGlobal('addEventListener', (_: string, heard: (e: { key: string }) => void) => listeners.push(heard));
@@ -142,7 +148,7 @@ describe('the draft', () => {
     expect(end).toBe('#draft?vacuum.skill.grind.range=1.25&sofa.speed=&fridge.hp=140');
     const wanted = page.list();
 
-    local = new Store();
+    local = freshStore();
     tab = new Store();
     vi.stubGlobal('localStorage', local);
     vi.stubGlobal('sessionStorage', tab);

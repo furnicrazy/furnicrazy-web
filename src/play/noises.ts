@@ -1,14 +1,27 @@
 import type { Body } from 'furnicrazy-core';
 import type { Snapshot, WireBody } from 'furnicrazy-core/protocol';
-import type { SoundName } from '../audio/sounds.ts';
+import { SOUNDS, type SoundName } from '../audio/sounds.ts';
+import { characters, motionOf } from '../render/looks.ts';
 
 export interface Noise {
   name: SoundName;
   x: number;
   y: number;
 }
-const OF_ACTION: Record<string, SoundName> = { attack: 'attack', skill: 'skill', jump: 'jump', dizzy: 'dizzy', strike: 'attack' };
+const OF_ACTION: Record<string, SoundName> = { attack: 'attack', skill: 'skill', jump: 'jump', dizzy: 'dizzy' };
 const soundOf = (action: string | undefined) => (action ? OF_ACTION[action.split('.').at(-1)!] : undefined);
+
+/** People that come into sight are heard only if they have just begun with something, seconds. */
+const FRESH = 0.4;
+/** What somebody of the house makes itself heard with: at the beginning of what it does, and maybe over and over. */
+function voiceOf(before: WireBody | undefined, { kind, alive }: WireBody): SoundName | undefined {
+  const [now, last] = [alive?.action, before?.alive?.action];
+  const { sound, every } = motionOf(kind, now?.id.split('.').at(-1)) ?? {};
+  if (!now || !sound || !(sound in SOUNDS)) return;
+  const isNew = last?.id !== now.id || last.progress > now.progress;
+  const times = (seconds: number) => (every ? Math.floor(seconds / every) : 0);
+  if (isNew ? before || every || now.progress < FRESH : times(now.progress) > times(last.progress)) return sound as SoundName;
+}
 
 /** Finds out what can be heard from how things changed. Only what the player was told about makes a noise. */
 export class Ears {
@@ -28,12 +41,10 @@ export class Ears {
 
   /** `before` is missing if it has only just come into sight. */
   other(before: WireBody | undefined, now: WireBody) {
-    if (now.kind === 'adult' && !before) return this.add('rush', now);
+    const who = characters[now.kind];
+    if (!who) return before ? undefined : this.add('throw', now);
+    if ('person' in who) return this.add(voiceOf(before, now), now);
     const action = now.alive?.action?.id;
-    if (now.kind === 'baby') {
-      if (before && action === 'baby.sit' && before.alive?.action?.id !== action) this.add('babble', now);
-      return;
-    }
     if (now.struck !== undefined && (before?.struck === undefined || now.struck < before.struck)) this.add('hit', now);
     if (!before) return;
     if (now.alive && !before.alive) this.add('wake', now);

@@ -3,11 +3,11 @@ import {
   Computer,
   createMatch,
   facingToStep,
-  describe,
   sceneSchema,
   standings,
   step,
   viewOf,
+  wholeView,
   type Intent,
   type Rules,
   type SceneFile,
@@ -132,8 +132,8 @@ export class Practice {
     const { world, rules } = this;
     const body = world.bodies.find((b) => b.id === this.me);
     const view = body && viewOf(world, rules, body);
-    const seen = view ? view.bodies : world.bodies.map((b) => describe(world, rules, b));
-    const on = seen.map(({ key, ...looks }): WireBody => ({ id: key, ...looks }));
+    const { bodies, thrown } = view ?? wholeView(world, rules);
+    const on = [...bodies, ...thrown].map(({ key, ...looks }): WireBody => ({ id: key, ...looks }));
     const ids = new Set(on.map((b) => b.id));
     const off = [...this.known].filter((id) => !ids.has(id));
     this.known = ids;

@@ -2,7 +2,7 @@ import '@fontsource/huninn/400.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
-import { allFurniture, SHARED, type Furniture } from 'furnicrazy-core/content';
+import { allFurniture, DOG, folk, SHARED, type Furniture } from 'furnicrazy-core/content';
 import { account, signOut } from '../account/account.ts';
 import { Gate } from '../account/gate.tsx';
 import { forgetChoice } from '../account/google.ts';
@@ -46,13 +46,27 @@ const LOOKS: [Look, string][] = [
   ['game', '遊戲裡的大小'],
   ['side', '從旁邊看'],
 ];
+/** What somebody of the house can be asked to do, by the names of the motions. */
+const ACTS: [as: string, name: string, walks?: true][] = [
+  ['sit', '坐著'],
+  ['cry', '哭'],
+  ['notice', '發現'],
+  ['chase', '追', true],
+  ['strike', '打下去'],
+  ['bite', '咬'],
+  ['gloat', '得意'],
+  ['happy', '開心'],
+  ['puzzled', '找不到'],
+  ['soothe', '安撫'],
+];
 /** What can be tried, and whether the object's file has it already. */
 function movesOf(id: string): { move: Move; name: string; made: boolean }[] {
   const c = characters[id];
   if (!c) return [];
   const f = c as Partial<Furniture>;
   const walk = { move: 'walk' as const, name: '走路', made: Boolean(c.model.motions?.move) };
-  if (!('ready' in c)) return [walk];
+  if (!('ready' in c))
+    return [walk, ...ACTS.filter(([as]) => c.model.motions?.[as]).map(([as, name, walks]) => ({ move: { as, walks: walks === true }, name, made: true }))];
   const eyes = Boolean(c.model.sockets?.tell);
   return [
     walk,
@@ -67,7 +81,15 @@ function movesOf(id: string): { move: Move; name: string; made: boolean }[] {
 }
 
 /** What the results are about after something was tried. */
-const ABOUT: Partial<Record<Move, string>> = { walk: '移動', jump: '跳', attack: '攻擊', skill: '特殊攻擊', hide: '躲藏和拉門', hit: '身體', fall: '摔下來' };
+const ABOUT: Partial<Record<Extract<Move, string>, string>> = {
+  walk: '移動',
+  jump: '跳',
+  attack: '攻擊',
+  skill: '特殊攻擊',
+  hide: '躲藏和拉門',
+  hit: '身體',
+  fall: '摔下來',
+};
 
 type Bench_ = { current: Bench | null };
 
@@ -90,7 +112,7 @@ function Preview({ bench }: { bench: Bench_ }) {
   useEffect(() => bench.current?.tune(shownNumbers.value), [shownNumbers.value]);
   const play = (move: Move) => {
     // Trying something also shows what it covers and comes to.
-    aspect.value = ABOUT[move] ?? aspect.value;
+    if (typeof move === 'string') aspect.value = ABOUT[move] ?? aspect.value;
     setTimeout(() => bench.current?.do(move), 0);
   };
 
@@ -103,7 +125,9 @@ function Preview({ bench }: { bench: Bench_ }) {
     </button>
   );
   const { slot, reach } = picture.marks;
-  const attacks = slot !== null && Boolean(character?.[slot]);
+  const phases = (slot && character?.[slot]?.phases) || [];
+  const attacks = phases.some((p) => [...(p.enter ?? []), ...(p.each ?? [])].some((ref) => ref.use.startsWith('attack.')));
+  const breeds = folk.find((one) => one.id === owner.value)?.kinds ?? [];
   return (
     <section
       class="preview"
@@ -138,9 +162,18 @@ function Preview({ bench }: { bench: Bench_ }) {
       </div>
       {isFurniture(id) && <Results />}
       <div class="toolbar">
+        {breeds.length > 1 && (
+          <div class="strip">
+            {breeds.map((breed) => (
+              <button type="button" key={breed} aria-pressed={breed === id} onClick={() => (model.value = breed)}>
+                {characters[breed]!.name}
+              </button>
+            ))}
+          </div>
+        )}
         <div class="strip">
           {moves.map((m) => (
-            <button type="button" key={m.move} disabled={!m.made} onClick={() => play(m.move)}>
+            <button type="button" key={m.name} disabled={!m.made} onClick={() => play(m.move)}>
               {m.name}
               {!m.made && <small>還沒做</small>}
             </button>
@@ -153,7 +186,7 @@ function Preview({ bench }: { bench: Bench_ }) {
         </div>
         <div class="strip">
           <Toggle on={slow} name="慢動作" flip={() => choose({ slow: !slow })} />
-          {hasNumbers(id) && (
+          {hasNumbers(owner.value) && (
             <button type="button" aria-pressed={showsPublished.value} disabled={changes.value.length === 0} onClick={() => lookBack(!showsPublished.value)}>
               看正式的
             </button>
@@ -185,12 +218,11 @@ function About() {
   );
 }
 
-/** Where to try the draft out: as this furniture, with babies if somebody of theirs is being tuned, and the way back here. */
+/** Where to try the draft out: as this furniture, together with whoever is being tuned, and the way back here. */
 function tryAddress() {
   const id = owner.value;
-  const isPerson = id !== SHARED && !isFurniture(id) && hasNumbers(id);
   const kind = isFurniture(id) ? id : isFurniture(model.value) ? model.value : 'vacuum';
-  return `./#/try/${kind}/${isPerson ? 'babies' : 'classic'}/${id}`;
+  return `./#/try/${kind}/${id === DOG ? 'pets' : folk.some((one) => one.id === id) ? 'babies' : 'classic'}/${id}`;
 }
 
 function Header() {

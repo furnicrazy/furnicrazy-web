@@ -49,6 +49,26 @@ export const SOUNDS = {
     { kind: 'tone', wave: 'sine', from: 720, to: 980, seconds: 0.14, gain: 0.16 },
     { kind: 'tone', wave: 'sine', from: 900, to: 640, seconds: 0.18, gain: 0.16, after: 0.18 },
   ],
+  cry: [
+    { kind: 'tone', wave: 'triangle', from: 560, to: 840, seconds: 0.2, gain: 0.2 },
+    { kind: 'tone', wave: 'triangle', from: 840, to: 500, seconds: 0.6, gain: 0.2, after: 0.18 },
+  ],
+  hum: [
+    { kind: 'tone', wave: 'sine', from: 392, to: 440, seconds: 0.4, gain: 0.12 },
+    { kind: 'tone', wave: 'sine', from: 440, to: 330, seconds: 0.6, gain: 0.12, after: 0.4 },
+  ],
+  bark: [
+    { kind: 'tone', wave: 'sawtooth', from: 420, to: 190, seconds: 0.1, gain: 0.22 },
+    { kind: 'noise', from: 1500, to: 500, seconds: 0.09, gain: 0.3 },
+    { kind: 'tone', wave: 'sawtooth', from: 440, to: 180, seconds: 0.12, gain: 0.22, after: 0.2 },
+    { kind: 'noise', from: 1500, to: 450, seconds: 0.1, gain: 0.3, after: 0.2 },
+  ],
+  yap: [
+    { kind: 'tone', wave: 'triangle', from: 520, to: 860, seconds: 0.09, gain: 0.22 },
+    { kind: 'tone', wave: 'triangle', from: 560, to: 920, seconds: 0.1, gain: 0.22, after: 0.18 },
+  ],
+  whine: [{ kind: 'tone', wave: 'sine', from: 760, to: 520, seconds: 0.45, gain: 0.12 }],
+  throw: [{ kind: 'noise', from: 700, to: 2300, seconds: 0.16, gain: 0.26 }],
   begin: [
     { kind: 'tone', wave: 'triangle', from: 392, to: 392, seconds: 0.16, gain: 0.25 },
     { kind: 'tone', wave: 'triangle', from: 523, to: 523, seconds: 0.16, gain: 0.25, after: 0.15 },

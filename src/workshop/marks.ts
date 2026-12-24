@@ -1,4 +1,4 @@
-import { TICKS_PER_SECOND, TOP_SPEED, type Rules } from 'furnicrazy-core';
+import { strokesOf, type Rules, type Stroke } from 'furnicrazy-core';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -25,14 +25,6 @@ export const MARKS = {
 const JUST_ABOVE = 0.02;
 const STEPS = 72;
 
-type Area =
-  | { kind: 'cone'; range: number; cosine: number }
-  | { kind: 'around'; grow: number }
-  | { kind: 'sweep'; length: number; half: number; from: number; to: number };
-interface Hit {
-  area: Area;
-  damage: number;
-}
 type Point = [x: number, z: number];
 
 const fill = (colour: string) => new MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.3, depthWrite: false, side: DoubleSide });
@@ -71,13 +63,35 @@ function rounded(halfWidth: number, halfDepth: number, grow: number, ahead: numb
     }),
   );
 }
-/** The outline of what one hit covers, seen from the furniture, whose front is +z. */
-export function outlineOf(area: Area, size: { width: number; depth: number }, ahead: number): Point[] {
-  if (area.kind === 'around') return rounded(size.width / 2, size.depth / 2, area.grow, ahead);
-  const half = area.kind === 'cone' ? Math.acos(area.cosine) : 0;
-  const points = area.kind === 'cone' ? sector(-half, half, area.range) : swept(area.from, area.to, area.length, area.half);
+/** Everything within `half` of a line that begins at `from`. */
+function strip(from: Point, angle: number, far: number, half: number): Point[] {
+  const [x, z] = at(angle, far);
+  const halfCircle = ([cx, cz]: Point, first: number) =>
+    Array.from({ length: 13 }, (_, i): Point => {
+      const [dx, dz] = at(first + (i / 12) * Math.PI, half);
+      return [cx + dx, cz + dz];
+    });
+  return [...halfCircle(from, angle + Math.PI / 2), ...halfCircle([from[0] + x, from[1] + z], angle - Math.PI / 2)];
+}
+/** The outlines of what one stroke covers, seen from the furniture, whose front is +z. */
+export function outlinesOf({ area, dashed }: Pick<Stroke, 'area' | 'dashed'>, size: { width: number; depth: number }): Point[][] {
+  const front = size.depth / 2;
   // Whoever runs ahead covers this at the start, at the end, and in between.
-  return ahead > 0 ? hull([...points, ...points.map(([x, z]): Point => [x, z + ahead])]) : points;
+  const stretched = (points: Point[]) => [dashed > 0 ? hull([...points, ...points.map(([x, z]): Point => [x, z + dashed])]) : points];
+  switch (area.kind) {
+    case 'around':
+      return [rounded(size.width / 2, front, area.grow, dashed)];
+    case 'cone':
+      return stretched(sector(-Math.acos(area.cosine), Math.acos(area.cosine), area.range));
+    case 'sweep':
+      return stretched(swept(area.from, area.to, area.length, area.half));
+    case 'thrust': {
+      const far = front + area.reach;
+      return stretched([[area.half, 0], [area.half, far], [-area.half, far], [-area.half, 0]]); // prettier-ignore
+    }
+    case 'thrown':
+      return area.directions.map((angle) => strip([0, front], angle, area.far, area.size));
+  }
 }
 
 /** The shortest line around all points. */
@@ -129,19 +143,6 @@ export interface Shown {
   sight: boolean;
 }
 
-/** Every hit of an action, with how far the furniture has run by the end of that phase. */
-export function hitsOf(rules: Rules, id: string, slot: 'attack' | 'skill'): { hit: Hit; ahead: number }[] {
-  const action = rules.actions[rules.kinds[id]?.slots[slot] ?? ''];
-  return (action?.phases ?? []).flatMap((phase) =>
-    (phase.each ?? [])
-      .filter((ref) => ref.use === 'attack.hit')
-      .map((ref) => ({
-        hit: ref.with as Hit,
-        ahead: Math.min(TOP_SPEED, phase.dash ?? 0) * (Math.max(1, Math.round(phase.seconds * TICKS_PER_SECOND)) / TICKS_PER_SECOND),
-      })),
-  );
-}
-
 /** What the numbers mean, drawn on the floor around the furniture. */
 export function marksFor(rules: Rules, id: string, size: { width: number; depth: number; height: number }, shown: Shown): Group {
   const group = new Group();
@@ -152,10 +153,9 @@ export function marksFor(rules: Rules, id: string, size: { width: number; depth:
     parts.push(box);
   }
   if (shown.slot) {
-    for (const { hit, ahead } of hitsOf(rules, id, shown.slot)) {
-      const what = hit.damage > 0 ? 'hurts' : 'moves';
-      const points = outlineOf(hit.area, size, ahead);
-      parts.push(filled(points, FILLS[what]), outline(points, LINES[what]));
+    for (const stroke of strokesOf(rules, id, shown.slot)) {
+      const what = stroke.damage > 0 ? 'hurts' : 'moves';
+      for (const points of outlinesOf(stroke, size)) parts.push(filled(points, FILLS[what]), outline(points, LINES[what]));
     }
     if (shown.reach) {
       const z = size.depth / 2 + shown.reach;
@@ -173,7 +173,11 @@ export function marksFor(rules: Rules, id: string, size: { width: number; depth:
 
 /** How far around the furniture the marks go, for choosing how much to show. */
 export function extentOf(rules: Rules, id: string, size: { width: number; depth: number }, shown: Shown): number {
-  const points = shown.slot ? hitsOf(rules, id, shown.slot).flatMap(({ hit, ahead }) => outlineOf(hit.area, size, ahead)) : [];
+  const points = shown.slot
+    ? strokesOf(rules, id, shown.slot)
+        .flatMap((s) => outlinesOf(s, size))
+        .flat()
+    : [];
   const farthest = points.reduce((most, [x, z]) => Math.max(most, Math.hypot(x, z)), 0);
   return Math.max(farthest, shown.slot && shown.reach ? size.depth / 2 + shown.reach : 0, shown.sight ? (rules.kinds[id]?.sight ?? 0) : 0);
 }

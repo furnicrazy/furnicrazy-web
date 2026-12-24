@@ -1,10 +1,12 @@
 import {
   compileScene,
   createWorld,
+  farOf,
   makeActor,
   makeBody,
   sceneSchema,
   step,
+  strokesOf,
   toTicks,
   withoutEnd,
   type ActionDef,
@@ -37,6 +39,8 @@ export interface Strike {
   draws: number;
   /** Metres that somebody in front is moved away. */
   shoves: number;
+  /** Metres that it gets ahead from the key to the end if it keeps walking. */
+  walks: number;
 }
 export interface Measured {
   /** Seconds to walk five metres. */
@@ -128,18 +132,7 @@ function run(world: World, rules: Rules, me: Body, intent: Intent, others: [numb
 }
 
 /** Nothing farther away than this can be hit. */
-function outermost(rules: Rules, id: string, action: ActionDef) {
-  let ahead = 0;
-  let area = 0;
-  for (const phase of action.phases) {
-    ahead += (phase.dash ?? 0) * phase.seconds;
-    for (const ref of phase.each ?? []) {
-      const a = (ref.with as { area?: { range?: number; length?: number; half?: number; grow?: number } } | undefined)?.area;
-      if (a) area = Math.max(area, a.range ?? 0, (a.length ?? 0) + (a.half ?? 0), rules.kinds[id]!.depth / 2 + (a.grow ?? 0));
-    }
-  }
-  return ahead + area + 0.5;
-}
+const outermost = (rules: Rules, id: string, slot: Slot) => Math.max(0, ...strokesOf(rules, id, slot).map((s) => s.ahead + farOf(s, rules.kinds[id]!))) + 0.5;
 
 export type Slot = 'attack' | 'skill';
 interface Use {
@@ -156,24 +149,28 @@ function use(rules: Rules, id: string, slot: Slot, gap: number, { runsAway = fal
   const { world, me, target } = face(rules, id, ORDINARY, gap, undefined, degrees);
   const from = target.x;
   const result: Use = { gap, damage: 0, startsAfter: null, ticks: 0, drawn: 0, shoved: 0 };
+  let passed = 0;
   const tick = (intent: Intent) => {
-    const away: [number, Intent][] = runsAway && result.ticks >= REACTION_SECONDS * world.hz ? [[target.id, { mx: 1, my: 0 }]] : [];
+    const away: [number, Intent][] = runsAway && passed >= REACTION_SECONDS * world.hz ? [[target.id, { mx: 1, my: 0 }]] : [];
     const done = run(world, rules, me, intent, away);
+    passed++;
     result.damage += done;
-    if (done > 0) result.startsAfter ??= (result.ticks + 1) / world.hz;
+    if (done > 0) result.startsAfter ??= passed / world.hz;
     result.drawn = Math.max(result.drawn, from - target.x);
   };
   do {
     tick(result.ticks === 0 ? { ...STILL, press: slot } : STILL);
     result.ticks++;
   } while (me.actor!.action);
+  // What was thrown last may still be on its way.
+  while (world.thrown.some((t) => t.left > 0)) tick(STILL);
   for (let i = 0; i < settles * world.hz; i++) tick(STILL);
   result.shoved = target.x - from;
   return result;
 }
 /** One use from every distance: who dashes may miss what is right in front and still hit what is farther off. */
-function fromEverywhere(rules: Rules, id: string, slot: Slot, action: ActionDef, runsAway = false): Use[] {
-  const limit = outermost(rules, id, action);
+function fromEverywhere(rules: Rules, id: string, slot: Slot, runsAway = false): Use[] {
+  const limit = outermost(rules, id, slot);
   const uses = [];
   for (let gap = TOUCHING; gap < limit; gap += SCAN) uses.push(use(rules, id, slot, gap, { runsAway }));
   return uses;
@@ -196,7 +193,7 @@ const actionOf = (rules: Rules, id: string, slot: Slot) => rules.actions[rules.k
 /** How far it hurts, and nothing else: for trying many numbers in a row. */
 export function reachOf(rules: Rules, id: string, slot: Slot): number {
   const action = actionOf(rules, id, slot);
-  return action ? farthest(rules, id, slot, fromEverywhere(rules, id, slot, action), hurts) : 0;
+  return action ? farthest(rules, id, slot, fromEverywhere(rules, id, slot), hurts) : 0;
 }
 
 export type Outline = Pick<Strike, 'startsAfter' | 'lasts' | 'again' | 'damage'>;
@@ -213,13 +210,13 @@ function outlineOf(uses: Use[], action: ActionDef): Outline {
 /** What an attack does to somebody in front, without how far it goes. Takes a quarter of the time. */
 export function outline(rules: Rules, id: string, slot: Slot): Outline | null {
   const action = actionOf(rules, id, slot);
-  return action ? outlineOf(fromEverywhere(rules, id, slot, action), action) : null;
+  return action ? outlineOf(fromEverywhere(rules, id, slot), action) : null;
 }
 
 export function strike(rules: Rules, id: string, slot: Slot): Strike | null {
   const action = actionOf(rules, id, slot);
   if (!action) return null;
-  const uses = fromEverywhere(rules, id, slot, action);
+  const uses = fromEverywhere(rules, id, slot);
   const hits = uses.filter(hurts);
   const best = hits.toSorted((a, b) => b.damage - a.damage)[0];
   const spreadAt = (at: Use | undefined) => {
@@ -237,12 +234,21 @@ export function strike(rules: Rules, id: string, slot: Slot): Strike | null {
   return {
     ...outlineOf(uses, action),
     reach: farthest(rules, id, slot, uses, hurts),
-    inescapable: best ? farthest(rules, id, slot, fromEverywhere(rules, id, slot, action, true), hurts, true) : 0,
+    inescapable: best ? farthest(rules, id, slot, fromEverywhere(rules, id, slot, true), hurts, true) : 0,
     spread: spreadAt(hits[Math.floor(hits.length / 2)]),
     spreadNear: spreadAt(hits[0]),
     draws: farthest(rules, id, slot, uses, (u) => u.drawn >= NOTICED),
     shoves: Math.max(0, use(rules, id, slot, (best ?? uses[0]!).gap, { settles: 1 }).shoved),
+    walks: walkedDuring(rules, id, slot),
   };
+}
+
+function walkedDuring(rules: Rules, id: string, slot: Slot) {
+  const { world, me } = face(rules, id, ORDINARY, 30);
+  const from = me.x;
+  do run(world, rules, me, { mx: 1, my: 0, ...(me.x === from && { press: slot }) });
+  while (me.actor!.action);
+  return me.x - from;
 }
 
 /** Metres a second at which `id` pushes `other`, who does nothing, once both are moving. */

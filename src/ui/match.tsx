@@ -29,6 +29,9 @@ interface Hud {
 }
 const hud = signal<Hud | null>(null);
 
+/** What somebody small has to know when there is something above. */
+const COVERED = { whole: '完全蓋住了，沒人看得到', part: '有一部分露在外面', none: '' };
+
 const doorVerb = (door: Mover) => (door.open >= 1 || (door.open > 0 && !door.opening) ? '關門' : '開門');
 
 function readHud(client: MatchClient): Hud | null {
@@ -55,18 +58,23 @@ function readHud(client: MatchClient): Hud | null {
     return (actor.cooldowns[action] ?? 0) / hz / (rules.actions[action]!.cooldown || 1);
   };
   const channel = actor.action && id.endsWith('.hide') ? rules.actions[id]!.phases[0]! : null;
+  const phase = actor.action && rules.actions[id]!.phases[actor.action.phase]!;
+  const diving = phase?.under ? 1 - actor.action!.ticks / (phase.seconds * hz) : null;
+  const { cover } = client;
   let state = '現身中，大家都看得到你的眼睛';
-  if (actor.hidden) state = '躲藏中，看起來跟假傢俱一樣';
-  else if (id.endsWith('.dizzy')) state = '摔暈了，動不了';
+  if (actor.hidden) state = cover === 'none' ? '躲藏中，看起來跟假傢俱一樣' : `躲在底下，${COVERED[cover]}`;
+  else if (id.endsWith('.dizzy')) state = '暈倒了，動不了';
   else if (id.endsWith('.hide')) state = '正在躲回去，別動';
   else if (id === 'door.slide') state = '正在拉門，放開才看得到後面';
+  else if (diving !== null) state = cover === 'none' ? '可以鑽到別的傢俱底下，時間到就躲在那裡' : `在底下，${COVERED[cover]}`;
+  else if (cover !== 'none') state = `在底下，眼睛還開著，${COVERED[cover]}`;
   const { world } = client as unknown as { world: World };
   const door = channel ? null : reachableMover(world, self);
   const pulling = id === 'door.slide' ? (door?.open ?? null) : null;
   return {
     alive: true,
     state,
-    progress: channel ? actor.action!.ticks / (channel.seconds * hz) : null,
+    progress: channel ? actor.action!.ticks / (channel.seconds * hz) : diving,
     attack: waiting('attack') ?? 0,
     skill: waiting('skill'),
     door: door && doorVerb(door),

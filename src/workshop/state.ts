@@ -1,9 +1,9 @@
 import { computed, effect, signal } from '@preact/signals';
-import { ADULT, allFurniture, allNpcs, allObjects, BASE, COMMON, dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
+import { ADULT, allFurniture, allObjects, BASE, COMMON, dialsOf, DOG, folk, SHARED, type DialValue } from 'furnicrazy-core/content';
 import { changes, draft, mistakes, type Carried } from '../tuning/draft.ts';
 import { readLink } from '../tuning/link.ts';
 import type { Slot } from '../tuning/measure.ts';
-import { odditiesOf, odditiesOfAdult, type Oddity } from '../tuning/oddities.ts';
+import { odditiesOf, odditiesOfAdult, odditiesOfDog, type Oddity } from '../tuning/oddities.ts';
 import { inWords } from '../tuning/problems.ts';
 import { published } from '../tuning/published.ts';
 import { adviceFor } from './advice.ts';
@@ -20,7 +20,7 @@ export const VIEWS: { id: View; name: string }[] = [
 /** Everything on the shelf, in groups. */
 export const SHELF = [
   { name: '傢俱', items: [{ id: SHARED, name: '所有傢俱共用' }, ...allFurniture.map(({ id, name }) => ({ id, name }))] },
-  { name: '人物', items: allNpcs.map(({ id, name }) => ({ id, name })) },
+  { name: '人和狗', items: folk.map(({ id, name }) => ({ id, name })) },
   { name: '房子的東西', items: allObjects.map((o) => ({ id: o.rules.id, name: o.name })) },
 ];
 const isOnShelf = (id: string) => SHELF.some((g) => g.items.some((i) => i.id === id));
@@ -47,7 +47,11 @@ const start = place();
 export const view = signal<View>(start.view);
 export const owner = signal(start.owner ?? allFurniture[0]!.id);
 /** Shown in the preview: the shared numbers have no body of their own. */
-export const model = signal(owner.value === SHARED ? allFurniture[0]!.id : owner.value);
+const modelFor = (id: string, now: string) => {
+  const { kinds } = folk.find((one) => one.id === id) ?? { kinds: [id] };
+  return id === SHARED || kinds.includes(now) ? now : kinds[0]!;
+};
+export const model = signal(modelFor(owner.value, allFurniture[0]!.id));
 
 /** On a phone the page scrolls as a whole; another view begins at its top. */
 const toTop = () => document.querySelector('.office')?.scrollTo(0, 0);
@@ -59,7 +63,7 @@ export function show(id: string) {
   toTop();
   owner.value = id;
   view.value = 'tune';
-  if (id !== SHARED) model.value = id;
+  model.value = modelFor(id, model.value);
 }
 effect(() => {
   const hash = `#${view.value === 'tune' ? owner.value : view.value}`;
@@ -149,6 +153,7 @@ export const oddities = computed<Oddity[]>(() => {
       allFurniture.filter((f) => f.ready).map((f) => ({ name: f.name, speed: speedOf(f.id) })),
     );
   }
+  if (id === DOG) return odditiesOfDog(dials.value);
   if (!isFurniture(id) && id !== SHARED) return [];
   // Until what has just been turned is tried out, what was found before stands.
   const tried = effects.value;

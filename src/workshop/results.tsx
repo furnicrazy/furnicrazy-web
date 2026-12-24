@@ -1,4 +1,5 @@
 import type { Rules } from 'furnicrazy-core';
+import { phaseName } from 'furnicrazy-core/content';
 import { computed } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { rulesFor, type Slot } from '../tuning/measure.ts';
@@ -8,7 +9,9 @@ import { digits } from './typing.ts';
 import { FACTS } from './facts.ts';
 import { aspect, effects, model, sharedValue, shownNumbers, slot } from './state.ts';
 
-const NAMES: Record<string, string> = { windup: '預備', active: '出招', recovery: '收招', rest: '冷卻' };
+const nameOf = (part: string) => (part === 'rest' ? '冷卻' : phaseName(part));
+/** Whatever is neither before nor after is what the attack is about. */
+const SIDES = ['windup', 'recovery', 'rest'];
 const HZ = 30;
 const rulesNow = computed(() => rulesFor(shownNumbers.value));
 const rulesBefore = computed(() => rulesFor(published.value));
@@ -51,11 +54,11 @@ function Timeline({ id, slot }: { id: string; slot: Slot }) {
       {parts.map((p) => (
         <span
           key={p.name}
-          class={`part ${p.name}`}
+          class={`part ${SIDES.includes(p.name) ? p.name : 'active'}`}
           style={{ width: `${(p.seconds / whole) * 100}%` }}
-          title={`${NAMES[p.name] ?? p.name} ${p.seconds.toFixed(2)} 秒`}
+          title={`${nameOf(p.name)} ${p.seconds.toFixed(2)} 秒`}
         >
-          {!old && p.seconds / whole > 0.13 && `${NAMES[p.name] ?? p.name} ${digits(Number(p.seconds.toFixed(2)))}`}
+          {!old && p.seconds / whole > 0.13 && `${nameOf(p.name)} ${digits(Number(p.seconds.toFixed(2)))}`}
         </span>
       ))}
     </div>

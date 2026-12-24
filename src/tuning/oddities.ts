@@ -91,3 +91,15 @@ export function odditiesOfAdult(speed: number, others: { name: string; speed: nu
   const faster = others.filter((o) => o.speed >= speed).toSorted((a, b) => b.speed - a.speed)[0];
   return faster ? [{ keys: ['speed'], text: `${faster.name}走路（${faster.speed}）比大人跑步還快，大人追不到。` }] : [];
 }
+
+/** For dogs, from which furniture has to be able to get away. */
+export function odditiesOfDog(dials: DialValue[]): Oddity[] {
+  const value = (key: string) => dials.find((d) => d.key === key)!.value;
+  return [
+    ...(value('share') >= 100 ? [{ keys: ['share'], text: '跟傢俱一樣快或更快，被追就甩不掉，只能躲到牠看不到的地方。' }] : []),
+    ...(value('giveUp') <= value('sight') ? [{ keys: ['giveUp'], text: `牠看得到 ${value('sight')} 公尺，還沒追到這麼遠就放棄了。` }] : []),
+    ...(['roam', 'rest'] as const).flatMap((span) =>
+      value(`${span}.least`) > value(`${span}.most`) ? [{ keys: [`${span}.least`], text: '最小的比最大的還大，兩個要對調。' }] : [],
+    ),
+  ];
+}

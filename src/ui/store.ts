@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals';
 import { passHeader, passRefused } from '../account/account.ts';
 import { drawnHouse } from '../editor/drawn_house.ts';
 import { keepText, recallText } from '../kept.ts';
-import { allFurniture, allowedValue, OWN, practiceSettings, type SettingValue } from 'furnicrazy-core/content';
+import { allFurniture, extras, ON, OWN, practiceSettings, type SettingValue } from 'furnicrazy-core/content';
 import { speaker } from '../audio/speaker.ts';
 import type { LobbyPlayer, ServerMessage } from 'furnicrazy-core/protocol';
 import { Connection, type End, type State } from '../net/connection.ts';
@@ -151,8 +151,8 @@ export async function returnToSeat() {
 
 /** What was being tuned when somebody came to try the draft out; afterwards it goes back there. */
 export const trying = signal<string | null>(null);
-/** Which furniture, in which mode, and what was being tuned. */
-const TRY = /^#\/try\/(\w+)\/(\w+)\/(\w+)$/;
+/** Which furniture, in which mode with which extras, and what was being tuned. */
+const TRY = /^#\/try\/(\w+)\/([\w+]+)\/(\w+)$/;
 /** Starts at once if the address asks for it. */
 export function tryIfAsked() {
   const [, kind, mode, from] = TRY.exec(location.hash) ?? [];
@@ -160,7 +160,8 @@ export function tryIfAsked() {
   trying.value = from;
   pick.value = kind;
   // Whoever tries numbers out is not to be hurried.
-  practising.value = { ...practiceSettings(), numbers: OWN, seconds: '0', ...(allowedValue('mode', mode) && { mode }) };
+  const on = mode.split('+').filter((id) => extras.some((e) => e.id === id));
+  practising.value = { ...practiceSettings(), numbers: OWN, seconds: '0', ...Object.fromEntries(on.map((id) => [id, ON])) };
   practise();
 }
 

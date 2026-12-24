@@ -1,4 +1,5 @@
-import { allObjects, COMMON, dialsOf, readyFurniture, SHARED, type Dial, type Numbers } from 'furnicrazy-core/content';
+import { fitsBeneath } from 'furnicrazy-core';
+import { allFurniture, allObjects, COMMON, dialsOf, readyFurniture, SHARED, type Dial, type Numbers } from 'furnicrazy-core/content';
 import { ownerName } from '../tuning/change.ts';
 import { measure, outline, rulesFor, type Measured, type Outline, type Strike } from '../tuning/measure.ts';
 import { usesToBreak } from '../tuning/oddities.ts';
@@ -45,12 +46,26 @@ const climbable = (up: number) => listed(things.filter((t) => t.stand && t.heigh
 /** Some attacks are wider at close quarters than farther off. */
 const spreadOf = ({ spread, spreadNear }: Strike) => (Math.abs(spread - spreadNear) < 6 ? String(spread) : `貼身 ${spreadNear}，遠一點 ${spread}`);
 
+/** Who can be hit from where, when one stands higher than the other. */
+function ofLevels(numbers: Numbers, id: string, slot: 'attack' | 'skill'): Fact[] {
+  const dials = dialsOf(id, numbers).filter((d) => d.key.startsWith(`${slot}.`));
+  // What only draws somebody in hurts nobody.
+  const hurting = dials.filter((d) => d.key.endsWith('.damage') && d.value > 0).map((d) => d.key.replace(/damage$/, ''));
+  const most = (which: string) => Math.max(0, ...dials.filter((d) => hurting.some((h) => d.key === h + which)).map((d) => d.value));
+  if (hurting.length === 0) return [];
+  return [
+    { name: '站在地板上，打得到上面的人', about: '對方站在這些東西上面', text: climbable(most('reachUp')) },
+    { name: '站在上面，打得到地板上的人', about: '自己站在這些東西上面', text: climbable(most('reachDown')) },
+  ];
+}
+
 function ofStrike(s: Strike, hp: number): Fact[] {
   const { damage } = s;
   const again = { name: '多久能再用', about: '從按下到可以再按', text: brief(s.again), unit: '秒' };
   const moving: Fact[] = [
     ...(s.draws > 0 ? [{ name: '吸得到多遠', about: '從身體前緣算起，對方在這個距離內會被吸過來', text: brief(s.draws), unit: '公尺' }] : []),
     ...(s.shoves >= 0.05 ? [{ name: '把對方推開多遠', about: '對方站在正前方不動', text: brief(s.shoves), unit: '公尺' }] : []),
+    { name: '邊走邊用，會前進多遠', about: '從按下到收招完，一直按著方向鍵', text: brief(s.walks), unit: '公尺' },
   ];
   if (damage <= 0) return [again, ...moving];
   return [
@@ -65,18 +80,31 @@ function ofStrike(s: Strike, hp: number): Fact[] {
   ];
 }
 
+/** For whoever can go beneath other furniture. */
+function ofDiving(numbers: Numbers, id: string): Fact[] {
+  const rules = rulesFor(numbers);
+  const under = rules.actions[rules.kinds[id]!.slots.skill ?? '']?.phases.find((p) => p.under);
+  if (!under) return [];
+  const { size } = allFurniture.find((f) => f.id === id)!;
+  const covers = allFurniture.filter((f) => f.ready && fitsBeneath(size, f.size));
+  return [{ name: '鑽得進去的', about: '比它高出 10 公分以上的傢俱，真的假的都可以', text: listed(covers, '沒有') }];
+}
+
 /** What a number is about: one part of the abilities, or a whole attack. */
 export const topicOf = ({ group, part }: Dial) => (group === COMMON && part ? part : group);
 
 /** By topic: what its numbers come to. */
 export const FACTS: Record<string, (tried: Tried, id: string) => Fact[]> = {
-  攻擊: ({ measured, numbers }) => (measured.attack ? ofStrike(measured.attack, valueOf(numbers, SHARED, 'hp')) : []),
+  攻擊: ({ measured, numbers }, id) =>
+    measured.attack ? [...ofStrike(measured.attack, valueOf(numbers, SHARED, 'hp')), ...ofLevels(numbers, id, 'attack')] : [],
   特殊攻擊({ measured, numbers }, id) {
     if (!measured.skill) return [];
     const climb = dialsOf(id, numbers).find((d) => d.key.startsWith('skill.') && d.key.endsWith('climb'))?.value;
     return [
       ...ofStrike(measured.skill, valueOf(numbers, SHARED, 'hp')),
+      ...ofLevels(numbers, id, 'skill'),
       ...(climb === undefined ? [] : [{ name: '跳得上去的東西', about: '從地板上', text: climbable(climb) }]),
+      ...ofDiving(numbers, id),
     ];
   },
   移動: ({ measured, numbers }, id) => [

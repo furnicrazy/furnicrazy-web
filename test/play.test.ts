@@ -26,7 +26,7 @@ function delayed(ticks: number) {
       if (message.t === 'snap') client.receive(message);
     }
     client.tick(intent);
-    client.frame(1 / 30, 1, () => 1);
+    client.frame(1 / 30, 1);
     each();
   };
   return { client, run, world: practice as unknown as { world: { bodies: { id: number; x: number; y: number }[] }; me: number } };
@@ -88,7 +88,7 @@ describe('own furniture', () => {
     for (let i = 0; i < 15; i++) run({ mx: 0, my: 0 });
     for (let i = 0; i < 200; i++) {
       run({ mx: Math.sign(Math.sin(i / 20)), my: Math.sign(Math.cos(i / 31)) }, () => {
-        const { feet } = client.frame(0, 1, () => 1);
+        const { feet } = client.frame(0, 1);
         if (last) furthest = Math.max(furthest, Math.hypot(feet.x - last.x, feet.y - last.y));
         last = feet;
       });

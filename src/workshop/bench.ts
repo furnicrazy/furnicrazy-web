@@ -1,8 +1,11 @@
 import {
+  beyond,
   compileScene,
   createWorld,
   describe,
+  describeThrown,
   facingToStep,
+  isUnder,
   makeActor,
   makeBody,
   sceneSchema,
@@ -12,6 +15,7 @@ import {
   toTicks,
   type Body,
   type Intent,
+  type Phase,
   type Rules,
   type SceneFile,
   type World,
@@ -29,11 +33,16 @@ const FLOOR = 2000;
 /** Middle of the floor, metres. */
 const MIDDLE = FLOOR / 200;
 const HZ = 30;
+/** Seconds that somebody of the house goes on with something, and that is waited when an action is over. */
+const ACT_SECONDS = 4;
+const REST_SECONDS = 1.1;
+const DECOY = 2;
 const storey = 'ground';
 const objects = Object.fromEntries(allObjects.map((o) => [o.rules.id, o]));
 
 export type Look = 'above' | 'game' | 'side';
-export type Move = 'walk' | 'jump' | 'attack' | 'skill' | 'hide' | 'hit' | 'fall' | 'break';
+/** `as` is something that somebody of the house does, by the name of its motion. */
+export type Move = 'walk' | 'jump' | 'attack' | 'skill' | 'hide' | 'hit' | 'fall' | 'break' | { as: string; walks: boolean };
 export interface Options {
   look: Look;
   slow: boolean;
@@ -81,7 +90,8 @@ export class Bench {
   private readonly marks = new Group();
   private readonly size: { width: number; depth: number; height: number };
   private options: Options;
-  private doing: { move: Move; ticks: number } | null = null;
+  /** `rested`: ticks since the action was over. */
+  private doing: { move: Move; ticks: number; rested: number } | null = null;
   private press: Intent['press'];
   private sliding = 0;
   private stride = 0;
@@ -148,7 +158,7 @@ export class Bench {
   private company(): Body[] {
     const list: Body[] = [];
     const add = (kind: string, id: number, x: number, y: number) => list.push(makeBody(this.rules.kinds[kind]!, id, x, y, 0, 'floor', [0, 1], null));
-    if (this.options.decoy) add('pouf', 2, MIDDLE, MIDDLE + this.size.depth / 2 + 0.75);
+    if (this.options.decoy) add('pouf', DECOY, MIDDLE, MIDDLE + this.size.depth / 2 + 0.75);
     if (this.options.compare) {
       ['pouf', 'fridge']
         .filter((k) => k !== this.id)
@@ -162,6 +172,7 @@ export class Bench {
     this.press = undefined;
     this.stride = 0;
     this.world.debris = [];
+    this.world.thrown = [];
     if (!this.me) return;
     const kind = this.rules.kinds[this.id]!;
     Object.assign(this.me, makeBody(kind, 1, MIDDLE, MIDDLE, 0, 'floor', [0, 1], makeActor(kind)));
@@ -183,7 +194,7 @@ export class Bench {
     }
     me.actor!.hidden = false;
     me.actor!.revealedTick = this.world.tick;
-    this.doing = { move, ticks: 0 };
+    this.doing = { move, ticks: 0, rested: 0 };
     if (move === 'jump' || move === 'attack' || move === 'skill' || move === 'hide') this.press = move;
     if (move === 'break') this.world.damage.push({ to: me.id, by: me.id, amount: Number.MAX_SAFE_INTEGER, cause: 'beaten' });
     if (move !== 'fall') return;
@@ -211,8 +222,30 @@ export class Bench {
       this.press = undefined;
       return { ...still, press };
     }
-    if (t > 1.6 && !this.me.actor!.action && !this.me.fall) this.set(this.options);
+    if (typeof this.doing.move === 'object') {
+      if (t > ACT_SECONDS) this.set(this.options);
+      return still;
+    }
+    const phase = this.phase();
+    if (phase?.under) return this.goBeneath() ?? still;
+    // Some attacks can be aimed while they last.
+    if (phase?.aim !== undefined) return { mx: Math.sin(t * 2.4) * 0.9, my: 0.6 };
+    if (!this.me.actor!.action && !this.me.fall && ++this.doing.rested > REST_SECONDS * HZ) this.set(this.options);
     return still;
+  }
+
+  private phase(): Phase | null {
+    const running = this.me?.actor?.action;
+    return running ? this.rules.actions[running.id]!.phases[running.phase]! : null;
+  }
+
+  /** To the middle of what stands in front. */
+  private goBeneath(): Intent | null {
+    const [me, over] = [this.me!, this.world.bodies.find((b) => b.id === DECOY)];
+    if (!over) return null;
+    const [dx, dy] = [over.x - me.x, over.y - me.y];
+    const far = Math.hypot(dx, dy);
+    return far < 0.05 ? null : { mx: dx / Math.max(far, 0.3), my: dy / Math.max(far, 0.3) };
   }
 
   private tick() {
@@ -220,6 +253,9 @@ export class Bench {
     step(this.world, this.rules, new Map(this.me ? [[1, this.intent()]] : []));
     const was = this.before.get(1);
     if (this.me && was && !this.me.actor!.hidden) this.stride += Math.hypot(this.me.x - was.x, this.me.y - was.y);
+    const move = this.doing?.move;
+    // On the spot, or it would run off the picture.
+    if (this.me && typeof move === 'object' && move.walks) this.stride += this.me.speed / HZ;
     if (!this.sliding) return;
     const mover = this.world.movers[0]!;
     slide(this.world, mover, this.sliding / (this.doorSeconds() * HZ));
@@ -241,6 +277,11 @@ export class Bench {
     for (const d of this.world.debris) {
       bodies.push({ key: `debris:${d.id}`, look: 'shards', x: d.x, y: d.y, z: d.z, ux: d.ux, uy: d.uy, light: 1, tint: mainColour(d.kind) });
     }
+    for (const t of this.world.thrown) {
+      const { key, kind, x, y, z, facing } = describeThrown(t);
+      const [ux, uy] = stepToFacing(facing);
+      bodies.push({ key: String(key), look: kind, x, y, z, ux, uy, light: 1 });
+    }
     const own = bodies.find((b) => b.key === '1');
     if (own && this.options.look === 'game') {
       for (const [key, x, y] of [['near', -4.2, -2.6], ['far', 4.2, 2.6]] as const) bodies.push({ ...own, key, x: MIDDLE + x, y: MIDDLE + y, z: 0, ux: 0, uy: 1, alive: undefined }); // prettier-ignore
@@ -260,6 +301,8 @@ export class Bench {
     const action = seen.alive?.action;
     const at = action ? action.phase + action.progress : 0;
     const motion = action?.id.split('.').at(-1);
+    const acts = body === this.me && typeof this.doing?.move === 'object' ? this.doing : null;
+    const beneath = body.low && this.world.bodies.some((b) => b !== body && isUnder(body, b));
     return {
       key: String(body.id),
       look: body.kind,
@@ -269,15 +312,22 @@ export class Bench {
       ux,
       uy,
       light: 1,
+      through: beneath,
       struck: seen.struck,
       alive: seen.alive && {
         since: seen.alive.since,
-        moving: seen.alive.moving,
+        moving: acts ? (acts.move as { walks: boolean }).walks : seen.alive.moving,
         stride: body === this.me ? this.stride : 0,
-        action:
-          motion === undefined
+        action: acts
+          ? { motion: (acts.move as { as: string }).as, at: acts.ticks / HZ }
+          : motion === undefined
             ? undefined
-            : { motion, at: motion === 'hide' ? at * 2 : at, ...(motion === 'jump' && { amp: this.rules.kinds[body.kind]!.hop }) },
+            : {
+                motion,
+                at: motion === 'hide' ? at * 2 : at,
+                ...(motion === 'jump' && { amp: this.rules.kinds[body.kind]!.hop }),
+                ...((motion === 'attack' || motion === 'skill') && { reach: beyond(this.rules, body.kind, motion) }),
+              },
       },
     };
   }
@@ -306,12 +356,12 @@ export class Bench {
     };
   }
 
-  /** The marks stay where an action began: that is where its reach counts from. */
+  /** The marks stay where an action began: that is where its reach counts from. Where it can be aimed, they go along. */
   private mark() {
     const { me } = this;
     const running = me?.actor?.action;
     const place = { x: me?.x ?? MIDDLE, y: me?.y ?? MIDDLE, z: me?.z ?? 0, ux: me?.ux ?? 0, uy: me?.uy ?? 1 };
-    if (!running || running.id.endsWith('.hide')) this.marked = place;
+    if (!running || running.id.endsWith('.hide') || this.phase()?.aim !== undefined) this.marked = place;
     if (this.markedFor.rules !== this.rules || this.markedFor.shown !== this.options.marks) {
       this.markedFor = { rules: this.rules, shown: this.options.marks };
       clear(this.marks);

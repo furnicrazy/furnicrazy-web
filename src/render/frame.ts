@@ -14,8 +14,12 @@ export interface Drawn {
   alive?: Alive;
   /** Seconds since it was struck. */
   struck?: number;
-  /** 0 is black, 1 fully lit. */
+  /** 0 is black, 1 as bright as the place where it is. For what comes and goes. */
   light: number;
+  /** The player's own: it is never in the dark. */
+  own?: true;
+  /** Shows through whatever is above it. */
+  through?: boolean;
   /** Replaces white in the model. */
   tint?: string;
 }

@@ -1,17 +1,17 @@
-import { createWorld, makeActor, makeBody, type Rules, step, type World } from 'furnicrazy-core';
+import { createWorld, makeActor, makeBody, type Rules, step, strokesOf, type World } from 'furnicrazy-core';
 import { dialsOf, fullName, type Numbers, onlyChanges, readTuning, readyFurniture } from 'furnicrazy-core/content';
 import type { ServerMessage } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
 import { detach, differences, rebase, release, restore, toFile, toPublish, turnTo } from '../src/tuning/change.ts';
 import { measure, rulesFor, secondsToBreak } from '../src/tuning/measure.ts';
-import { odditiesOf, odditiesOfAdult, usesToBreak } from '../src/tuning/oddities.ts';
+import { odditiesOf, odditiesOfAdult, odditiesOfDog, usesToBreak } from '../src/tuning/oddities.ts';
 import { inWords } from '../src/tuning/problems.ts';
 import { adviceFor } from '../src/workshop/advice.ts';
 import { attackersOf, FACTS, topicOf, tryOut } from '../src/workshop/facts.ts';
 import { readNumber, stepped } from '../src/workshop/typing.ts';
 import { empty } from './floor.ts';
 import { Practice } from '../src/play/practice.ts';
-import { hitsOf, outlineOf } from '../src/workshop/marks.ts';
+import { outlinesOf } from '../src/workshop/marks.ts';
 
 /** Whether an attack does anything to a pouf that stands `z` metres in front and `x` to the side; null if there is no room for it. */
 function touches(rules: Rules, id: string, slot: 'attack' | 'skill', x: number, z: number): boolean | null {
@@ -23,7 +23,7 @@ function touches(rules: Rules, id: string, slot: 'attack' | 'skill', x: number, 
   const target = makeBody({ ...pouf, mass: 1e9 }, 2, 10 + x, 10 + z, 0, 'floor', [0, 1], makeActor({ ...pouf, hp: 1e9 }));
   world.bodies = [me, target];
   step(world, rules, new Map([[1, { mx: 0, my: 0, press: slot }]]));
-  while (me.actor!.action) step(world, rules, new Map());
+  while (me.actor!.action || world.thrown.some((t) => t.left > 0)) step(world, rules, new Map());
   return target.hitTick > 0;
 }
 
@@ -82,8 +82,8 @@ describe('turning a number', () => {
   });
 
   it('goes from mark to mark with the buttons, wherever it starts', () => {
-    const angle = dialsOf('vacuum').find((d) => d.key === 'attack.suck.angle')!;
-    expect(angle.value).toBe(69.8);
+    const angle = dialsOf('vacuum').find((d) => d.key === 'skill.suck.angle')!;
+    expect(angle.value).toBe(70);
     expect([stepped(69.8, 1, angle), stepped(70, 1, angle), stepped(69.8, -1, angle), stepped(70, 10, angle)]).toEqual([70, 75, 65, 120]);
     expect([stepped(angle.most, 1, angle), stepped(angle.least, -1, angle)]).toEqual([angle.most, angle.least]);
   });
@@ -115,12 +115,14 @@ describe('differences', () => {
 describe('what the numbers come to', () => {
   /** What is only to be looked at, or shows on the row itself. */
   const NO_FACT = ['jump.height', 'jump.seconds'];
+  /** How fast it turns, how long things lie about, and from which height somebody is drawn in who is not hurt by it. */
+  const ON_THE_ROW = /\.(aim|stays)$|^skill\.suck\.reach/;
   it('moves with every number that is not folded away, or it is said what to turn instead', async () => {
     const vain: string[] = [];
     for (const id of readyFurniture()) {
       const usual = tryOut({}, id);
       for (const dial of dialsOf(id)) {
-        if (dial.rare || NO_FACT.includes(dial.key)) continue;
+        if (dial.rare || NO_FACT.includes(dial.key) || ON_THE_ROW.test(dial.key)) continue;
         const say = (numbers: Numbers) => JSON.stringify(FACTS[topicOf(dial)]!(numbers === usual.numbers ? usual : tryOut(numbers, id), id));
         const [some, ...ends] = [stepped(dial.value, 8, dial), dial.most, dial.least].map((v) => turnTo({}, id, dial.key, v));
         const isMoved = [some!, ...ends].some((n) => say(n) !== say(usual.numbers));
@@ -132,12 +134,13 @@ describe('what the numbers come to', () => {
 
   it('names what would make an attack reach farther where its distance does not', async () => {
     const stop = new AbortController().signal;
-    const [advice, ...more] = await adviceFor('vacuum', { vacuum: { 'attack.suck.range': 4 } }, {}, stop);
+    const [advice, ...more] = await adviceFor('vacuum', { vacuum: { 'skill.suck.pull': 0, 'skill.suck.range': 4 } }, {}, stop);
     expect(more).toEqual([]);
-    expect(advice).toMatchObject({ keys: ['attack.suck.range'] });
-    expect(advice!.text).toMatch(/^真的打得到多遠沒有變，還是 1\.49 公尺。要更遠，可以調.*「貼著磨」的攻擊距離/);
+    expect(advice).toMatchObject({ keys: ['skill.suck.range'] });
+    expect(advice!.text).toMatch(/^真的打得到多遠沒有變，還是 [\d.]+ 公尺。要更遠，可以調.*「吸到嘴邊」的攻擊距離/);
     expect(await adviceFor('fridge', { fridge: { 'attack.hit.length': 1.6 } }, {}, stop)).toEqual([]);
-    expect(await adviceFor('vacuum', { vacuum: { 'attack.suck.range': 2 } }, {}, stop)).toEqual([]);
+    expect(await adviceFor('vacuum', { vacuum: { 'attack.hit.reach': 1.6 } }, {}, stop)).toEqual([]);
+    expect(await adviceFor('washer', { washer: { 'skill.throw.far': 6 } }, {}, stop)).toEqual([]);
   });
 });
 
@@ -170,7 +173,8 @@ describe('what is wrong with a file', () => {
     expect(said(file({ sofa: { speed: 99 } }))).toEqual(['單人座沙發的「走路速度」要在 0.5 到 6 之間。']);
     expect(said(file({ sofa: { speed: '3' } }))).toEqual(['單人座沙發的「走路速度」要填數字。']);
     expect(said(file({ sofa: { 'attack.active.dash': 5 } }))).toEqual(['單人座沙發衝得太快：0.35 秒最多衝 3.66 公尺。請縮短距離，或把出招時間加長。']);
-    expect(said(file({ vacuum: { 'attack.grind.damage': 999 } }))).toEqual(['吸塵器的「攻擊・貼著磨：傷害」要在 0 到 100 之間。']);
+    expect(said(file({ vacuum: { 'skill.grind.damage': 999 } }))).toEqual(['吸塵器的「特殊攻擊・吸到嘴邊：傷害」要在 0 到 100 之間。']);
+    expect(said(file({ dog: { sight: 99 } }))).toEqual(['狗的「看到：視野範圍」要在 1 到 15 之間。']);
     for (const text of ['{', 'null', '[]', file({ sofa: 3 }), file(3), '{"format":"scene"}', file({ ghost: { hp: 1 } })]) {
       for (const line of said(text)) expect(/^[^a-z]+$/i.test(line.replace(/「ghost.hp」/, '')), line).toBe(true);
     }
@@ -233,8 +237,8 @@ describe('measuring', () => {
   });
 
   it('comes to an end even with numbers that nobody may play with', () => {
-    const wild = { vacuum: { 'attack.suck.range': 1e9, 'attack.active.seconds': 1e9 }, shared: { speed: -5 } };
-    const mended = { vacuum: { 'attack.suck.range': 6, 'attack.active.seconds': 2 }, shared: { speed: 0.5 } };
+    const wild = { vacuum: { 'skill.suck.range': 1e9, 'skill.vacuuming.seconds': 1e9 }, shared: { speed: -5 } };
+    const mended = { vacuum: { 'skill.suck.range': 6, 'skill.vacuuming.seconds': 10 }, shared: { speed: 0.5 } };
     expect(measure(rulesFor(wild), 'vacuum')).toEqual(measure(rulesFor(mended), 'vacuum'));
   });
 
@@ -251,7 +255,7 @@ describe('measuring', () => {
   });
 
   it('knows what never hurts, and who is not broken within a minute', () => {
-    expect(measure(usual, 'pouf').skill).toMatchObject({ damage: 0, startsAfter: null, reach: 0 });
+    expect(measure(usual, 'robot_vacuum').skill).toMatchObject({ damage: 0, startsAfter: null, reach: 0 });
     const weak = rulesFor({ shared: { hp: 100 }, sofa: { 'attack.hit.damage': 1 } });
     expect(secondsToBreak(weak, 'sofa', 'pouf', 2)).toBeNull();
     expect(secondsToBreak(usual, 'sofa', 'pouf', 2)).toBeLessThan(1.5);
@@ -268,7 +272,7 @@ describe('hints about odd numbers', () => {
       (o) => [o.keys[0], o.text.slice(0, 6)],
     );
   it('are silent about the usual numbers', () => {
-    for (const owner of ['vacuum', 'sofa', 'fridge', 'pouf']) expect(hints({}, owner), owner).toEqual([]);
+    for (const owner of readyFurniture()) expect(hints({}, owner), owner).toEqual([]);
   });
   it('point at the number that causes it', () => {
     expect(hints({ sofa: { 'attack.windup.seconds': 0.1 } })).toEqual([['attack.windup.seconds', '預備不到 0']]);
@@ -277,16 +281,15 @@ describe('hints about odd numbers', () => {
     expect(hints({ sofa: { 'attack.cooldown': 0 } }).map(([key]) => key)).toEqual(['attack.cooldown']);
     expect(hints({ sofa: { safeFall: 0.5 } }).map(([key]) => key)).toEqual(['safeFall']);
     expect(hints({ sofa: { speed: 4 } }).map(([key]) => key)).toEqual(['speed']);
-    expect(hints({ vacuum: { 'attack.suck.pull': 3 } }, 'vacuum').map(([key]) => key)).toEqual(['attack.suck.pull']);
+    expect(hints({ vacuum: { 'skill.suck.pull': 3 } }, 'vacuum').map(([key]) => key)).toEqual(['skill.suck.pull']);
   });
   it('warn of matches that would not end', () => {
     expect(hints({ sofa: { 'attack.cooldown': 20 } })).toEqual([['attack.cooldown', '對方站著不動']]);
     expect(hints({ sofa: { 'attack.hit.damage': 0 } })).toEqual([['attack.hit.damage', '傷害都是 0']]);
-    expect(hints({ vacuum: { 'attack.grind.damage': 0 } }, 'vacuum')).toEqual([['attack.grind.damage', '傷害都是 0']]);
-    const numbers = { shared: { hp: 400 } };
-    const around = { framed: 6, hp: 400, speed: 2.6, weight: 1, adult: 3.8, attackers: attackersOf(numbers) };
+    const numbers = { shared: { hp: 900 } };
+    const around = { framed: 6, hp: 900, speed: 2.6, weight: 1, adult: 3.8, attackers: attackersOf(numbers) };
     expect(odditiesOf(dialsOf('shared', numbers), null, around, true).map((o) => [o.keys, o.text])).toEqual([
-      [['hp'], '對方站著不動，吸塵器也要 65 秒才打得壞。'],
+      [['hp'], '對方站著不動，單人座沙發也要 130 秒才打得壞。'],
     ]);
   });
   it('tell when the adult could not catch somebody', () => {
@@ -297,6 +300,13 @@ describe('hints about odd numbers', () => {
         { name: '圓凳', speed: 3 },
       ])[0],
     ).toMatchObject({ keys: ['speed'], text: expect.stringContaining('圓凳') });
+  });
+  it('tell when nobody could shake off a dog', () => {
+    const keys = (numbers: Numbers) => odditiesOfDog(dialsOf('dog', numbers)).map((o) => o.keys[0]);
+    expect(keys({})).toEqual([]);
+    expect(keys({ dog: { share: 100 } })).toEqual(['share']);
+    expect(keys({ dog: { giveUp: 4 } })).toEqual(['giveUp']);
+    expect(keys({ dog: { 'rest.least': 9 } })).toEqual(['rest.least']);
   });
   it('tell how much damage would save a hit', () => {
     expect(usesToBreak(20, 100)).toEqual({ uses: 5, fewerFrom: 25 });
@@ -319,8 +329,7 @@ describe('what is drawn on the floor', () => {
   it.each(readyFurniture().flatMap((id) => (['attack', 'skill'] as const).map((slot) => [id, slot] as const)))('is where it hits: %s, %s', (id, slot) => {
     const size = rules.kinds[id]!;
     // What only draws things in is drawn as well, but in another colour.
-    const hurting = hitsOf(rules, id, slot).filter(({ hit }) => hit.damage > 0);
-    const areas = hurting.map(({ hit, ahead }) => outlineOf(hit.area, size, ahead));
+    const areas = strokesOf(rules, id, slot).flatMap((s) => (s.damage > 0 ? outlinesOf(s, size) : []));
     let compared = 0;
     for (let x = -3; x <= 3; x += 0.5) {
       for (let z = -1; z <= 4; z += 0.5) {

@@ -32,6 +32,8 @@ export const SHADE = {
 const SIZE = 256;
 const MOST_BLOCKERS = 512;
 const MOST_OBJECTS = 1024;
+/** Heights above the floor are kept up to this many metres. */
+const HIGHEST = 4;
 
 /** How an area of the house takes the light. */
 export const enum Lit {
@@ -44,13 +46,12 @@ export const enum Lit {
 }
 
 /**
- * Darkens the house wherever the player cannot see. A small picture of the sight circle is computed with the same
- * formula as the rules, blurred, and looked up by the material of the house.
+ * Darkens everything wherever the player cannot see. A small picture of the sight circle is computed with the same
+ * formula as the rules. Blurred, it is looked up by the material of the house. Furniture looks up the heights in it, for
+ * how much of a piece is in sight depends on how tall that is: so it comes out of the dark bit by bit, as the floor does.
  */
 export class SightShade {
-  /** How far the current viewer sees. */
-  private range = 6;
-  private readonly targets = [0, 1].map(() => new WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false }));
+  private readonly targets = [0, 1, 2].map(() => new WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false }));
   private readonly blockers = new DataTexture(new Float32Array(MOST_BLOCKERS * 8), MOST_BLOCKERS, 2, RGBAFormat, FloatType);
   private readonly brightness = new DataTexture(new Uint8Array(MOST_OBJECTS), MOST_OBJECTS, 1, RedFormat, UnsignedByteType);
   private readonly levels = new Float32Array(MOST_OBJECTS);
@@ -61,6 +62,8 @@ export class SightShade {
   private readonly scene = new Scene();
   private readonly uniforms = {
     uSight: { value: null as Texture | null },
+    uRaw: { value: null as Texture | null },
+    uFloor: { value: 0 },
     uObjects: { value: this.brightness },
     uEye: { value: new Vector2() },
     uShowAll: { value: 0 },
@@ -69,14 +72,15 @@ export class SightShade {
 
   constructor(slots: Map<string, number>) {
     this.slots = slots;
-    this.uniforms.uSight.value = this.targets[0]!.texture;
+    this.uniforms.uRaw.value = this.targets[0]!.texture;
+    this.uniforms.uSight.value = this.targets[2]!.texture;
     const heights = readyFurniture().map((id) => looks[id]!.size.height);
     // One centimetre off the real heights, so that nothing is ever exactly at the limit.
     this.sightPass = this.pass(sightShader(Math.min(...heights) - 0.01, Math.max(...heights) + 0.01), {
       uEye: { value: new Vector3() },
       uBlockers: { value: this.blockers },
       uCount: { value: 0 },
-      uFloor: { value: 0 },
+      uFloor: this.uniforms.uFloor,
       uRange: this.uniforms.uRange,
     });
     this.blurPass = this.pass(BLUR, { uFrom: { value: null }, uStep: { value: new Vector2() } });
@@ -109,10 +113,29 @@ export class SightShade {
     };
   }
 
-  /** How much light something at a distance from the eye gets. What is in sight never gets quite black. */
-  bodyLight(distance: number) {
-    const t = Math.min(1, Math.max(0, (this.range - distance) / SHADE.rim));
-    return 0.35 + 0.65 * t * t * (3 - 2 * t);
+  /**
+   * Makes a material of furniture obey the shade. `parts` holds, for every instance of its batch, the outline of the body
+   * that the part belongs to: x, y, and its direction; half its length and width, its top, and how it takes the light.
+   */
+  applyToBodies(material: Material, parts: Texture) {
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.uniforms, { uParts: { value: parts } });
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform highp sampler2D uParts;\nvarying vec3 vPlace; flat varying vec4 vBody; flat varying vec4 vExtent;',
+        )
+        .replace(
+          '#include <fog_vertex>',
+          `#include <fog_vertex>
+          int part = int(getIndirectIndex(gl_DrawID) + .5);
+          vBody = texelFetch(uParts, ivec2(part, 0), 0); vExtent = texelFetch(uParts, ivec2(part, 1), 0);
+          vPlace = (modelMatrix * batchingMatrix * vec4(transformed, 1.)).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${BODY_SHADE}`)
+        .replace('#include <opaque_fragment>', 'outgoingLight *= bodyLight();\n#include <opaque_fragment>');
+    };
   }
 
   /** Fixed things brighten and darken over a moment instead of at once. */
@@ -129,12 +152,12 @@ export class SightShade {
 
   /** `floor` is the height of the floor of the storey that is shown. */
   update(renderer: WebGLRenderer, sight: Frame['sight'], floor: number, seconds: number) {
-    this.sightPass.material.uniforms.uFloor!.value = floor;
+    this.uniforms.uFloor.value = floor;
     this.uniforms.uShowAll.value = sight ? 0 : 1;
     if (!sight) return;
     this.fadeObjects(sight.seenSolids, seconds);
     const { eye, blockers, range } = sight;
-    this.range = this.uniforms.uRange.value = range;
+    this.uniforms.uRange.value = range;
     const data = this.blockers.image.data as Float32Array;
     const count = Math.min(MOST_BLOCKERS, blockers.length);
     for (let i = 0; i < count; i++) {
@@ -147,17 +170,16 @@ export class SightShade {
     this.sightPass.material.uniforms.uCount!.value = count;
     this.uniforms.uEye.value.set(eye.x, eye.y);
 
-    const [first, second] = this.targets as [WebGLRenderTarget, WebGLRenderTarget];
-    this.draw(renderer, this.sightPass, first);
+    const [raw, half, blurred] = this.targets as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];
+    this.draw(renderer, this.sightPass, raw);
     const blur = this.blurPass.material.uniforms;
-    // Nine samples reach 4 steps to each side.
-    const step = SHADE.softness / 4 / (2 * range);
-    blur.uFrom!.value = first.texture;
+    const step = SHADE.softness / REACH / (2 * range);
+    blur.uFrom!.value = raw.texture;
     blur.uStep!.value.set(step, 0);
-    this.draw(renderer, this.blurPass, second);
-    blur.uFrom!.value = second.texture;
+    this.draw(renderer, this.blurPass, half);
+    blur.uFrom!.value = half.texture;
     blur.uStep!.value.set(0, step);
-    this.draw(renderer, this.blurPass, first);
+    this.draw(renderer, this.blurPass, blurred);
   }
 
   private draw(renderer: WebGLRenderer, mesh: Mesh, target: WebGLRenderTarget) {
@@ -177,7 +199,7 @@ export class SightShade {
   }
 }
 
-/** The same formula as `hiddenBelow` in the rules. Red: the lowest furniture would be seen here. Green: the tallest would. */
+/** The same formula as `hiddenBelow` in the rules. Red: the lowest furniture would be seen here. Green: the tallest would. The rest: up to which height nothing is seen. */
 const sightShader = (lowest: number, tallest: number) => `
 precision highp float; precision highp sampler2D;
 in vec2 vAt; out vec4 colour;
@@ -200,21 +222,26 @@ void main() {
     if (b.z < uEye.z) hidden = max(hidden, uEye.z - (uEye.z - b.z) / to);
     else if (from > 1e-6) hidden = max(hidden, uEye.z + (b.z - uEye.z) / from);
   }
-  colour = vec4(float(hidden < ground + ${lowest.toFixed(3)}), float(hidden < ground + ${tallest.toFixed(3)}), 0., 1.);
+  float height = floor(clamp((hidden - uFloor) / ${HIGHEST.toFixed(1)}, 0., 1.) * 65535. + .5);
+  colour = vec4(hidden < ground + ${lowest.toFixed(3)}, hidden < ground + ${tallest.toFixed(3)}, floor(height / 256.) / 255., mod(height, 256.) / 255.);
 }`;
 
-const BLUR = `
+/** Samples to each side in one direction. With fewer, the picture is so coarse that stripes show. */
+const REACH = 8;
+const BLUR = (() => {
+  const bell = Array.from({ length: REACH + 1 }, (_, i) => Math.exp(-((i / REACH) ** 2) * 2));
+  const sum = bell.reduce((all, w, i) => all + (i === 0 ? w : 2 * w), 0);
+  const [middle, ...sides] = bell.map((w) => (w / sum).toFixed(5));
+  return `
 precision highp float;
 in vec2 vAt; out vec4 colour;
 uniform sampler2D uFrom; uniform vec2 uStep;
 void main() {
   vec2 at = vAt * .5 + .5;
-  colour = texture(uFrom, at) * .204;
-  colour += (texture(uFrom, at + uStep) + texture(uFrom, at - uStep)) * .180;
-  colour += (texture(uFrom, at + uStep * 2.) + texture(uFrom, at - uStep * 2.)) * .124;
-  colour += (texture(uFrom, at + uStep * 3.) + texture(uFrom, at - uStep * 3.)) * .066;
-  colour += (texture(uFrom, at + uStep * 4.) + texture(uFrom, at - uStep * 4.)) * .028;
+  colour = texture(uFrom, at) * ${middle};
+  ${sides.map((w, i) => `colour += (texture(uFrom, at + uStep * ${i + 1}.) + texture(uFrom, at - uStep * ${i + 1}.)) * ${w};`).join('\n  ')}
 }`;
+})();
 
 const HOUSE_SHADE = `
 varying vec3 vPlace; varying vec3 vFacing; flat varying float vLit; flat varying float vSlot;
@@ -233,4 +260,66 @@ float houseLight() {
   float light = 0.;
   for (int i = 0; i < 4; i++) light = max(light, sightAt(vPlace.xz + (i < 2 ? vec2(float(i) * .8 - .4, 0.) : vec2(0., float(i) * .8 - 2.))).g);
   return light * .85;
+}`;
+
+/** Places around a point that are asked, as far as the edge of the shade on the floor is soft: x, y, and how much each counts. */
+const TAPS = (() => {
+  const count = 20;
+  const spread = SHADE.softness * 0.48;
+  const taps = Array.from({ length: count }, (_, i) => {
+    const away = SHADE.softness * Math.sqrt((i + 0.5) / count);
+    // Turned by the golden angle each time, they fill the circle evenly.
+    const angle = i * Math.PI * (3 - Math.sqrt(5));
+    return [Math.cos(angle) * away, Math.sin(angle) * away, Math.exp(-(away ** 2) / (2 * spread ** 2))] as const;
+  });
+  const sum = taps.reduce((all, [, , weight]) => all + weight, 0);
+  return taps.map(([x, y, weight]) => `vec3(${[x, y, weight / sum].map((v) => v.toFixed(5)).join()})`);
+})();
+/** How a body takes the light. */
+export const enum Seen {
+  /** Wherever it is. */
+  Always = 0,
+  /** Judged only by places under its own outline, for beyond that lies its own shadow. */
+  Outline = 1,
+  /** It throws no shadow itself. */
+  Flat = 2,
+}
+
+const BODY_SHADE = `
+varying vec3 vPlace; flat varying vec4 vBody; flat varying vec4 vExtent;
+uniform sampler2D uRaw; uniform vec2 uEye; uniform float uShowAll; uniform float uRange; uniform float uFloor;
+const vec3 TAPS[${TAPS.length}] = vec3[${TAPS.length}](${TAPS.join()});
+float isSeen(ivec2 at) {
+  vec2 height = texelFetch(uRaw, clamp(at, ivec2(0), ivec2(${SIZE - 1})), 0).ba;
+  return float(uFloor + (height.x * 256. + height.y) * ${((255 / 65535) * HIGHEST).toFixed(8)} < vExtent.z);
+}
+/** Between the points of the coarse picture it goes over evenly, or steps would show. */
+float seenAt(vec2 place) {
+  vec2 at = ((place - uEye) / (uRange * 2.) + .5) * ${SIZE.toFixed(1)} - .5;
+  ivec2 low = ivec2(floor(at));
+  vec2 part = fract(at);
+  return mix(mix(isSeen(low), isSeen(low + ivec2(1, 0)), part.x), mix(isSeen(low + ivec2(0, 1)), isSeen(low + ivec2(1, 1)), part.x), part.y);
+}
+vec2 withinOutline(vec2 place) {
+  vec2 d = place - vBody.xy, side = vec2(-vBody.w, vBody.z);
+  return vBody.xy + vBody.zw * clamp(dot(d, vBody.zw), -vExtent.x, vExtent.x) + side * clamp(dot(d, side), -vExtent.y, vExtent.y);
+}
+float bodyLight() {
+  if (uShowAll > .5 || vExtent.w < .5) return 1.;
+  bool isBound = vExtent.w < 1.5;
+  float seen = seenAt(isBound ? withinOutline(vPlace.xz) : vPlace.xz);
+  // Mostly everything around is in sight, or nothing.
+  bool isMixed = seen > 0. && seen < 1.;
+  for (int i = 0; i < 4; i++) {
+    vec2 place = vPlace.xz + ${SHADE.softness.toFixed(3)} * (i < 2 ? vec2(float(i) * 2. - 1., 0.) : vec2(0., float(i) * 2. - 5.));
+    isMixed = isMixed || seenAt(isBound ? withinOutline(place) : place) != seen;
+  }
+  if (isMixed) {
+    seen = 0.;
+    for (int i = 0; i < ${TAPS.length}; i++) {
+      vec2 place = vPlace.xz + TAPS[i].xy;
+      seen += TAPS[i].z * seenAt(isBound ? withinOutline(place) : place);
+    }
+  }
+  return smoothstep(.12, .92, seen) * (1. - smoothstep(uRange - ${SHADE.rim.toFixed(3)}, uRange, distance(vPlace.xz, uEye)));
 }`;

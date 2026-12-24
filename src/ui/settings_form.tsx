@@ -1,7 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { OWN, roomSettings, type RoomSetting, type SettingValue } from 'furnicrazy-core/content';
+import { BASIC, OFF, ON, OWN, roomSettings, type RoomSetting, type SettingValue } from 'furnicrazy-core/content';
 import { isOpen } from '../account/account.ts';
 import { drawnHouse } from '../editor/drawn_house.ts';
 import { problemsOf } from '../editor/house_file.ts';
@@ -40,13 +40,44 @@ function ChoiceField({ setting, value, locked }: { setting: RoomSetting; value: 
   );
 }
 
+const extras = roomSettings.filter((s) => s.isExtra);
+/** What is played on top of the basic rules. Any number of these can be on. */
+function Extras({ values, locked }: { values: Record<string, SettingValue>; locked: boolean }) {
+  const on = extras.filter((s) => values[s.id] === ON);
+  return (
+    <fieldset class="choice" disabled={locked}>
+      <legend>玩法</legend>
+      <div class="row">
+        {extras.map((s) => (
+          <button type="button" key={s.id} aria-pressed={on.includes(s)} onClick={() => tell.setting(s.id, on.includes(s) ? OFF : ON)}>
+            {s.name}
+          </button>
+        ))}
+      </div>
+      {on.length === 0 && (
+        <p class="note">
+          {BASIC.name}：{BASIC.about}上面的可以加進來，一起開也行。
+        </p>
+      )}
+      {on.map((s) => (
+        <p class="note" key={s.id}>
+          {s.name}：{s.options.find((o) => o.value === ON)!.about}
+        </p>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Made from the list of settings, so a new one appears by itself. */
 export function SettingsForm({ values, locked = false }: { values: Record<string, SettingValue>; locked?: boolean }) {
   return (
     <div class="settings">
-      {roomSettings.map((s) => (
-        <ChoiceField key={s.id} setting={s} value={values[s.id]} locked={locked} />
-      ))}
+      <Extras values={values} locked={locked} />
+      {roomSettings
+        .filter((s) => !s.isExtra)
+        .map((s) => (
+          <ChoiceField key={s.id} setting={s} value={values[s.id]} locked={locked} />
+        ))}
     </div>
   );
 }

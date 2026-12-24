@@ -9,7 +9,7 @@
 - 傢俱後台要用 Google 帳號登入，只有伺服器名單上的人進得去。可以單獨看一件傢俱、做每個動作、調整數值、並排比較、存版本，也可以直接用調過的數值試玩。數值清單、上下限和效果都來自 `furnicrazy-core`，新增傢俱不用改後台。
 - 聲音全部由程式合成，沒有音檔。只有看得到的東西會出聲。
 - 自己的傢俱一按鍵就動：網頁用跟伺服器相同的規則先算，收到伺服器的結果再校正。
-- 看不到的地方是黑的，計算方式跟規則相同，邊緣有柔和的漸層。漸層的寬度在 `src/render/sight_shade.ts` 的 `SHADE`。
+- 看不到的地方是黑的，計算方式跟規則相同，邊緣有柔和的漸層。傢俱、人和狗照自己的高度用同一個漸層，所以是一點一點露出來的。漸層的寬度在 `src/render/sight_shade.ts` 的 `SHADE`。
 
 | 資料夾 | 內容 |
 |---|---|
@@ -53,7 +53,7 @@ The web client of furnicrazy: drawing, controls, sound, lobby, a house editor, a
 - The back office takes a sign-in with Google, and only accounts on the server's list get in. It shows a single piece of furniture and everything it can do, and lets its numbers be tuned, compared side by side, kept as versions, and tried out in a match. The list of numbers, their bounds and their effects come from `furnicrazy-core`; a new piece needs no change here.
 - All sounds are synthesised, there are no sound files. Only what is in sight can be heard.
 - Own furniture answers at once: the page runs the same rules as the server and is corrected by what the server says.
-- What cannot be seen is black, computed like in the rules, with a soft edge. Its width is `SHADE` in `src/render/sight_shade.ts`.
+- What cannot be seen is black, computed like in the rules, with a soft edge. Furniture, people and dogs take the same shade, each by its own height, so they come out of the dark bit by bit. The width of the edge is `SHADE` in `src/render/sight_shade.ts`.
 
 | Folder | Contents |
 |---|---|

@@ -1,8 +1,8 @@
-import { allFurniture, allNpcs, dialsOf, onlyChanges, SHARED, tuningOwners, type DialValue, type Numbers } from 'furnicrazy-core/content';
+import { allFurniture, dialsOf, folk, onlyChanges, SHARED, tuningOwners, type DialValue, type Numbers } from 'furnicrazy-core/content';
 
 /** Everything here works on plain copies: what is passed in stays as it is. */
 
-export const ownerName = (owner: string) => (owner === SHARED ? '所有傢俱共用' : ([...allFurniture, ...allNpcs].find((c) => c.id === owner)?.name ?? owner));
+export const ownerName = (owner: string) => (owner === SHARED ? '所有傢俱共用' : ([...allFurniture, ...folk].find((c) => c.id === owner)?.name ?? owner));
 
 const valueOf = (numbers: Numbers, owner: string, key: string) => numbers[owner]?.[key];
 

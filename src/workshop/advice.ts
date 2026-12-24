@@ -5,9 +5,9 @@ import type { Oddity } from '../tuning/oddities.ts';
 import { digits, stepped } from './typing.ts';
 
 /** Numbers that say how far an attack goes. */
-const FAR = /^(attack|skill)\..*\.(range|length|grow|dash)$/;
+const FAR = /^(attack|skill)\..*\.(range|length|grow|dash|reach|far)$/;
 /** Numbers that never change how far it goes. */
-const NEVER = /\.(damage|knock|again|reachUp|reachDown|cooldown)$/;
+const NEVER = /\.(damage|knock|again|reachUp|reachDown|cooldown|stays)$/;
 /** Metres that count as farther. */
 const FARTHER = 0.05;
 const STEPS = 5;

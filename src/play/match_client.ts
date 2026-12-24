@@ -1,12 +1,14 @@
 import {
+  beyond,
   blockersFor,
   canSee,
   compileScene,
   createWorld,
   eyeOf,
   facingToStep,
+  isCovered,
+  isUnder,
   makeBody,
-  outlineOf,
   panelOf,
   sceneSchema,
   stepToFacing,
@@ -14,6 +16,7 @@ import {
   storeyOf,
   toTicks,
   withoutEnd,
+  type Blocker,
   type Body,
   type Intent,
   type Rules,
@@ -31,7 +34,9 @@ type Input = Extract<ClientMessage, { t: 'in' }>;
 
 /** Others are shown this far in the past, so that there is always a later position to move towards. */
 const DELAY_SECONDS = 0.12;
-const FADE_SECONDS = 0.15;
+/** Whatever comes into sight all at once, such as behind a door, comes out of the dark this fast; what is lost goes faster. */
+const COME_SECONDS = 0.3;
+const GO_SECONDS = 0.15;
 /** Inputs without an answer that are still replayed; beyond that the connection is as good as gone. */
 const MOST_PENDING = 45;
 /** A correction of more than this many metres is shown at once instead of smoothly. */
@@ -77,6 +82,8 @@ export class MatchClient {
   private seconds = 0;
   private roaming = { x: 0, y: 0, z: 0 };
   private wish: Intent = { mx: 0, my: 0 };
+  /** How far every attack goes beyond the front of whoever uses it, by the id of the action. */
+  private readonly reaches = new Map<string, number>();
   readonly ears: Ears;
 
   constructor(start: Start, send: (message: Input) => void) {
@@ -108,6 +115,15 @@ export class MatchClient {
   get points() {
     return (this.latest?.broke ?? 0) * this.rules.mode.points.broke;
   }
+  /** What own furniture lies beneath: all of it, some of it, or nothing. */
+  get cover(): 'whole' | 'part' | 'none' {
+    const { me } = this;
+    if (!me?.low) return 'none';
+    const above = this.above(me);
+    return above.length === 0 ? 'none' : above.some((b) => isCovered(me, b)) ? 'whole' : 'part';
+  }
+  private above = (body: Body) => this.world.bodies.filter((b) => b !== body && isUnder(body, b));
+
   /** Seconds until the match is over, or null if it has no limit. */
   get secondsLeft() {
     const { seconds } = this.start;
@@ -162,9 +178,17 @@ export class MatchClient {
     if (this.me && !snapshot.me) this.roaming = { x: this.me.x, y: this.me.y, z: this.me.z };
     this.me = snapshot.me && structuredClone(snapshot.me);
     this.world.tick = snapshot.tick;
-    this.world.bodies = [...this.tracks.values()].filter((t) => t.lostAt === null).map((t) => this.standIn(t));
+    this.world.bodies = [...this.tracks.values()].flatMap((t) => (t.lostAt === null ? (this.standIn(t) ?? []) : []));
+    // Whatever is thrown here is only a guess, and the server tells where it is.
+    this.world.thrown = [];
     if (!this.me) return;
     this.world.bodies.push(this.me);
+    // Whoever is where something taller is has gone beneath it, or the two would have pushed each other away.
+    for (const body of this.world.bodies) {
+      if (body === this.me || body.low) continue;
+      body.low = true;
+      body.low = this.above(body).length > 0;
+    }
     for (const input of this.pending) this.runStep(input);
     if (!old) {
       this.before = { x: this.me.x, y: this.me.y, z: this.me.z };
@@ -176,10 +200,14 @@ export class MatchClient {
     if (Math.hypot(this.slip.x, this.slip.y) > JUMP) this.slip = { x: 0, y: 0, z: 0 };
   }
 
-  /** Others take part in the prediction as things that can be pushed. */
-  private standIn(track: Track): Body {
-    const { kind, x, y, z, facing } = track.samples.at(-1)!.body;
-    return makeBody(this.rules.kinds[kind]!, track.id, x, y, z, 'unknown', stepToFacing(facing), null);
+  /** Others take part in the prediction as things that can be pushed. What has been thrown is nothing to bump into. */
+  private standIn(track: Track): Body | null {
+    const { kind, x, y, z, facing, alive } = track.samples.at(-1)!.body;
+    if (!this.rules.kinds[kind]) return null;
+    const body = makeBody(this.rules.kinds[kind], track.id, x, y, z, 'unknown', stepToFacing(facing), null);
+    const phase = alive?.action && this.rules.actions[alive.action.id]?.phases[alive.action.phase];
+    body.low = phase?.under === true;
+    return body;
   }
 
   private runStep({ mx, my, press, use }: Intent) {
@@ -202,7 +230,7 @@ export class MatchClient {
   }
 
   /** What to draw now. `part` is how much of the current tick has passed. */
-  frame(seconds: number, part: number, bodyLight: (distance: number) => number): Frame {
+  frame(seconds: number, part: number): Frame {
     this.seconds += seconds;
     this.follow(seconds);
     const settle = Math.exp(-seconds * 10);
@@ -216,17 +244,16 @@ export class MatchClient {
           z: mix(this.before.z, me.z, part) + this.slip.z,
         }
       : this.roam(seconds);
-    const lightAt = (x: number, y: number) => (me ? bodyLight(Math.hypot(x - at.x, y - at.y)) : 1);
-    const bodies = this.others(lightAt);
-    if (me) bodies.push(this.ownDrawn(me, at));
+    const others = this.others();
+    const bodies = me ? [...others, this.ownDrawn(me, at)] : [...others];
     for (const d of this.latest?.debris ?? []) {
       const [ux, uy] = stepToFacing(d.facing);
-      bodies.push({ key: `debris:${d.x},${d.y}`, look: 'shards', x: d.x, y: d.y, z: d.z, ux, uy, light: lightAt(d.x, d.y), tint: mainColour(d.kind) });
+      bodies.push({ key: `debris:${d.x},${d.y}`, look: 'shards', x: d.x, y: d.y, z: d.z, ux, uy, light: 1, tint: mainColour(d.kind) });
     }
     const movers = new Map(this.world.movers.map((m) => [m.id, m.open]));
     const storey = storeyOf(this.world.storeys, me ? me.z : at.z);
     const shown = me ? bodies : bodies.filter((b) => storeyOf(this.world.storeys, b.z) === storey);
-    return { feet: at, storey, sight: me && this.sightFrom(me, at), bodies: shown, movers };
+    return { feet: at, storey, sight: me && this.sightFrom(me, at, others), bodies: shown, movers };
   }
 
   /** Keeps the time at which others are shown steadily behind the newest snapshot. */
@@ -257,10 +284,16 @@ export class MatchClient {
     return { ...this.roaming };
   }
 
-  private sightFrom(me: Body, at: { x: number; y: number; z: number }): Frame['sight'] {
+  /** The shadows of others fall from where they are drawn. What lies above throws none. */
+  private sightFrom(me: Body, at: { x: number; y: number; z: number }, others: Drawn[]): Frame['sight'] {
     const { world, rules } = this;
     const eye = eyeOf({ ...me, ...at }, rules.kinds[me.kind]!);
-    const outlines = world.bodies.filter((b) => b !== me).map(outlineOf);
+    const above = new Set(this.above(me).map((b) => `body:${b.id}`));
+    const outlines = others.flatMap(({ key, look, x, y, z, ux, uy }): Blocker[] => {
+      const kind = above.has(key) ? undefined : rules.kinds[look];
+      const long = Math.hypot(ux, uy) || 1;
+      return kind ? [{ key, x, y, ux: ux / long, uy: uy / long, hx: kind.depth / 2, hy: kind.width / 2, r: 0, top: z + kind.height }] : [];
+    });
     const known = blockersFor(world, rules, me, eye, outlines);
     const solids = new Map(world.solids.map((s) => [s.id, s]));
     const range = rules.kinds[me.kind]!.sight;
@@ -274,17 +307,17 @@ export class MatchClient {
     return { eye, range, blockers, seenSolids };
   }
 
-  private others(lightAt: (x: number, y: number) => number): Drawn[] {
+  private others(): Drawn[] {
     const list: Drawn[] = [];
     for (const [id, track] of this.tracks) {
-      if (track.lostAt !== null && this.seconds - track.lostAt > FADE_SECONDS) {
+      if (track.lostAt !== null && this.seconds - track.lostAt > GO_SECONDS) {
         this.tracks.delete(id);
         continue;
       }
       const drawn = this.drawnTrack(track);
-      const come = Math.min(1, (this.seconds - track.since) / FADE_SECONDS);
-      const gone = track.lostAt === null ? 1 : 1 - (this.seconds - track.lostAt) / FADE_SECONDS;
-      drawn.light = lightAt(drawn.x, drawn.y) * come * Math.max(0, gone);
+      const come = Math.min(1, (this.seconds - track.since) / COME_SECONDS);
+      const gone = track.lostAt === null ? 1 : 1 - (this.seconds - track.lostAt) / GO_SECONDS;
+      drawn.light = come * Math.max(0, gone);
       list.push(drawn);
     }
     return list;
@@ -334,7 +367,16 @@ export class MatchClient {
     // The clip for hiding spends its first half with open eyes.
     if (action.id.endsWith('.hide')) return { motion: 'hide', at: at * 2 };
     const motion = action.id.split('.').at(-1)!;
-    return motion === 'jump' ? { motion, at, amp: this.rules.kinds[kind]!.hop } : { motion, at };
+    if (motion === 'jump') return { motion, at, amp: this.rules.kinds[kind]!.hop };
+    return { motion, at, reach: this.reachOf(kind, motion) };
+  }
+
+  private reachOf(kind: string, motion: string) {
+    if (motion !== 'attack' && motion !== 'skill') return 0;
+    const id = `${kind}.${motion}`;
+    let reach = this.reaches.get(id);
+    if (reach === undefined) this.reaches.set(id, (reach = beyond(this.rules, kind, motion)));
+    return reach;
   }
 
   private ownDrawn(me: Body, at: { x: number; y: number; z: number }): Drawn {
@@ -342,7 +384,17 @@ export class MatchClient {
     const running = actor.action;
     const [ux, uy] = stepToFacing(facingToStep(me.ux, me.uy));
     const struck = (this.world.tick - me.hitTick) / this.hz;
-    const drawn: Drawn = { key: 'me', look: me.kind, ...at, ux, uy, light: 1, struck: struck < 0.5 ? struck : undefined };
+    const drawn: Drawn = {
+      key: 'me',
+      look: me.kind,
+      ...at,
+      ux,
+      uy,
+      light: 1,
+      own: true,
+      through: this.cover !== 'none',
+      struck: struck < 0.5 ? struck : undefined,
+    };
     if (actor.hidden) return drawn;
     const phase = running && this.rules.actions[running.id]!.phases[running.phase]!;
     drawn.alive = {

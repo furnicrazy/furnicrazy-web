@@ -37,7 +37,7 @@ export class Stage {
   /** Looks from anywhere instead of from straight above. */
   freeCamera: FreeCamera | null = null;
   private readonly camera = new PerspectiveCamera(50, 1, 1, 60);
-  private readonly furniture = new FurnitureBatch();
+  private readonly furniture: FurnitureBatch;
   private readonly shade: SightShade;
   private readonly doors = new Map<string, { mesh: Mesh; homeX: number; homeY: number; travelX: number; travelY: number }>();
   /** Everything fixed, one group per storey. */
@@ -64,6 +64,7 @@ export class Stage {
     const material = new MeshLambertMaterial({ vertexColors: true });
     this.shade = new SightShade(slots);
     this.shade.apply(material);
+    this.furniture = new FurnitureBatch(this.shade);
     this.storeys = house.storeys.map((_, storey) => {
       const walls = new Mesh(houseMesh(house, storey, slots), material);
       walls.castShadow = walls.receiveShadow = true;
@@ -108,8 +109,6 @@ export class Stage {
     this.camera.fov = (aspect >= 1 ? half : Math.atan(Math.tan(half) / aspect)) * 2 * MathUtils.RAD2DEG;
     this.camera.updateProjectionMatrix();
   }
-
-  bodyLight = (distance: number) => this.shade.bodyLight(distance);
 
   draw(frame: Frame) {
     const now = performance.now();
@@ -161,6 +160,7 @@ export class Stage {
   dispose() {
     this.observer.disconnect();
     this.shade.dispose();
+    this.furniture.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

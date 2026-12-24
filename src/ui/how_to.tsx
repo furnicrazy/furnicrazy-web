@@ -38,6 +38,7 @@ export function HowTo() {
         </p>
       )}
       <ul>
+        <li>視野的邊緣會慢慢變暗，東西也是一點一點露出來。</li>
         <li>站在高的地方，低處的人打不到你。</li>
         <li>
           {isUsual

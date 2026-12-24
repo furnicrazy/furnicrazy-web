@@ -1,4 +1,4 @@
-import { known, readPublished, withNames, type Numbers } from 'furnicrazy-core/content';
+import { known, readPublished, type Numbers } from 'furnicrazy-core/content';
 import { signal } from '@preact/signals';
 import { keep, recall } from '../kept.ts';
 import { publishedProblem, take } from './published.ts';
@@ -69,7 +69,7 @@ export interface Edition {
 }
 const count = (numbers: Numbers) => Object.values(numbers).reduce((sum, values) => sum + Object.keys(values).length, 0);
 /** How many of these numbers the game does not have any more. */
-export const lostOf = (numbers: Numbers) => count(withNames(numbers)) - count(known(numbers));
+export const lostOf = (numbers: Numbers) => count(numbers) - count(known(numbers));
 /** Undefined until its file has been read. */
 export function editionOf({ id }: Release): Edition | undefined {
   const text = files.value[id];

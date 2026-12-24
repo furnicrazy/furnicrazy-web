@@ -134,12 +134,12 @@ describe('the draft', () => {
   it('goes to another device in an address, and is a change like any other there', async () => {
     const page = await load();
     page.publish({ fridge: { hp: 90 }, sofa: { speed: 2 } });
-    page.turn('vacuum', 'attack.grind.range', 1.25);
+    page.turn('vacuum', 'skill.grind.range', 1.25);
     page.turn('fridge', 'hp', 140);
     page.follow('sofa', 'speed');
     const { linkEnd, readLink } = await import('../src/tuning/link.ts');
     const end = linkEnd(page.changes.value);
-    expect(end).toBe('#draft?vacuum.attack.grind.range=1.25&sofa.speed=&fridge.hp=140');
+    expect(end).toBe('#draft?vacuum.skill.grind.range=1.25&sofa.speed=&fridge.hp=140');
     const wanted = page.list();
 
     local = new Store();
@@ -149,7 +149,7 @@ describe('the draft', () => {
     const there = await load();
     there.publish({ fridge: { hp: 90 }, sofa: { speed: 2 } });
     const carried = (await import('../src/tuning/link.ts')).readLink(end)!;
-    expect(there.changedBy(carried).map((d) => d.dial.key)).toEqual(['attack.grind.range', 'speed', 'hp']);
+    expect(there.changedBy(carried).map((d) => d.dial.key)).toEqual(['skill.grind.range', 'speed', 'hp']);
     there.carry(carried);
     expect(there.list()).toEqual(wanted);
     there.undo();
@@ -157,7 +157,7 @@ describe('the draft', () => {
     expect(readLink('#sofa')).toBeNull();
     expect(readLink('#draft?sofa.wings=2&ghost.hp=1&sofa.hp=abc&nonsense')).toEqual([]);
     // Trying out how far such an attack goes would never end.
-    expect(readLink('#draft?vacuum.attack.suck.range=1e999&sofa.speed=-1&fridge.hp=1e9&pouf.hp=90')).toEqual([{ owner: 'pouf', key: 'hp', value: 90 }]);
+    expect(readLink('#draft?vacuum.skill.suck.range=1e999&sofa.speed=-1&fridge.hp=1e9&pouf.hp=90')).toEqual([{ owner: 'pouf', key: 'hp', value: 90 }]);
   });
 
   it('is nothing for whoever has never changed anything', async () => {

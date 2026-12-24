@@ -38,7 +38,7 @@ export class Player {
       tick = this.client.tickSeconds;
     }
     if (this.client.ready) {
-      const frame = this.client.frame(seconds, Math.min(1, this.waiting / tick), this.stage.bodyLight);
+      const frame = this.client.frame(seconds, Math.min(1, this.waiting / tick));
       this.stage.draw(frame);
       this.listen(frame.feet);
     }

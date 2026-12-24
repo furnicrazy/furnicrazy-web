@@ -340,6 +340,15 @@ describe('what is drawn on the floor', () => {
 });
 
 describe('practice', () => {
+  it('ends once the player is out, and those who are left have done better', () => {
+    const heard: ServerMessage[] = [];
+    const practice = new Practice('sofa', (m) => heard.push(m));
+    const { world, me } = practice as unknown as { world: World; me: number };
+    world.damage.push({ to: me, by: 0, amount: 1e6, cause: 'test' });
+    for (let i = 0; i < 100; i++) practice.tick();
+    expect(heard.flatMap((m) => (m.t === 'over' ? [m.places.at(-1)] : []))).toMatchObject([{ player: 0, name: '你', points: 0, survived: false }]);
+  });
+
   it('ends with results when only one is left', () => {
     const heard: ServerMessage[] = [];
     const practice = new Practice('sofa', (m) => heard.push(m), { numbers: 'own' }, { numbers: { sofa: { speed: 1 } } });
@@ -358,6 +367,6 @@ describe('practice', () => {
       broke: readyFurniture().length,
       survived: true,
     });
-    expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.name.startsWith('對手'))).toBe(true);
+    expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.name.startsWith('電腦'))).toBe(true);
   });
 });

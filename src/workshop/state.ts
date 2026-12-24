@@ -1,5 +1,5 @@
 import { computed, effect, signal } from '@preact/signals';
-import { ADULT, allFurniture, allNpcs, allObjects, BASE, dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
+import { ADULT, allFurniture, allNpcs, allObjects, BASE, COMMON, dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
 import { changes, draft, mistakes, type Carried } from '../tuning/draft.ts';
 import { readLink } from '../tuning/link.ts';
 import type { Slot } from '../tuning/measure.ts';
@@ -8,7 +8,7 @@ import { inWords } from '../tuning/problems.ts';
 import { published } from '../tuning/published.ts';
 import { adviceFor } from './advice.ts';
 import type { Look, Move, Options } from './bench.ts';
-import { attackersOf, FACTS, tryOut, type Tried } from './facts.ts';
+import { attackersOf, FACTS, topicOf, tryOut, type Tried } from './facts.ts';
 
 export type View = 'tune' | 'compare' | 'versions';
 export const VIEWS: { id: View; name: string }[] = [
@@ -26,6 +26,8 @@ export const SHELF = [
 const isOnShelf = (id: string) => SHELF.some((g) => g.items.some((i) => i.id === id));
 export const isFurniture = (id: string) => allFurniture.some((f) => f.id === id);
 export const isReady = (id: string) => allFurniture.some((f) => f.id === id && f.ready);
+/** Whether it is one of the abilities of a piece of furniture, which may follow the shared number. */
+export const isAbility = (id: string, dial: DialValue) => isFurniture(id) && dial.group === COMMON;
 export const hasNumbers = (id: string) => dialsOf(id).length > 0;
 
 /** Changes that came with the address. */
@@ -84,8 +86,16 @@ export const shownNumbers = computed(() => (showsPublished.value ? published.val
 const SETTLE_MS = 90;
 /** What the numbers come to for whoever is shown, with the draft and as published. */
 export const effects = signal<{ id: string; now: Tried; before: Tried } | null>(null);
-/** Which group of numbers is being looked at: the results are about these. */
-export const aspect = signal('攻擊');
+/** What is being looked at: the results are about this. */
+export const aspect = signal('移動');
+/** What every piece of furniture has: the same abilities, and two attacks in which it differs from all others. */
+export const TABS = [COMMON, '攻擊', '特殊攻擊'];
+export const tab = signal(COMMON);
+/** The picture and the results go along with what is to be tuned. */
+export function openTab(name: string) {
+  tab.value = name;
+  aspect.value = name === COMMON ? '移動' : name;
+}
 let settling = 0;
 effect(() => {
   // Read at once, so that this runs again when any of it changes.
@@ -163,10 +173,11 @@ export const mistakeOf = (id: string, key: string) => {
 
 /** What shows best what a number does. */
 export function demonstrationOf(dial: DialValue): Move | null {
-  if (dial.group === '攻擊') return 'attack';
-  if (dial.group === '特殊攻擊') return 'skill';
-  if (dial.group === '跳') return 'jump';
-  if (dial.group === '摔下來') return 'fall';
+  const topic = topicOf(dial);
+  if (topic === '攻擊') return 'attack';
+  if (topic === '特殊攻擊') return 'skill';
+  if (topic === '跳') return 'jump';
+  if (topic === '摔下來') return 'fall';
   if (['speed', 'turn'].includes(dial.key)) return 'walk';
   if (dial.key === 'hideSeconds') return 'hide';
   return null;
@@ -174,7 +185,7 @@ export function demonstrationOf(dial: DialValue): Move | null {
 /** Turns the picture to what is being tuned. */
 export function lookAt(dial: DialValue) {
   lookBack(false);
-  if (dial.group in FACTS) aspect.value = dial.group;
+  if (topicOf(dial) in FACTS) aspect.value = topicOf(dial);
   if (dial.key === 'framed') aspect.value = '視野';
   const { look, sight } = chosen.value;
   const seesSight = aspect.value === '視野';

@@ -1,8 +1,10 @@
 import '@fontsource/huninn/400.css';
 import { render } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
-import { SHARED, type Furniture } from 'furnicrazy-core/content';
+import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { signal } from '@preact/signals';
+import { allFurniture, SHARED, type Furniture } from 'furnicrazy-core/content';
 import { characters } from '../render/looks.ts';
+import { thumbnails } from '../render/thumbnails.ts';
 import { canRedo, canUndo, changes, isKept, mistakes, redo, undo } from '../tuning/draft.ts';
 import { catchUp } from '../tuning/history.ts';
 import { inWords } from '../tuning/problems.ts';
@@ -51,7 +53,7 @@ function movesOf(id: string): { move: Move; name: string; made: boolean }[] {
   const eyes = Boolean(c.model.sockets?.tell);
   return [
     walk,
-    { move: 'jump', name: '跳', made: Boolean(f.jump) },
+    { move: 'jump', name: '跳', made: true },
     { move: 'attack', name: '攻擊', made: Boolean(f.attack) },
     { move: 'skill', name: '特殊攻擊', made: Boolean(f.skill) },
     { move: 'hide', name: '躲回去', made: eyes },
@@ -62,7 +64,7 @@ function movesOf(id: string): { move: Move; name: string; made: boolean }[] {
 }
 
 /** What the results are about after something was tried. */
-const ABOUT: Partial<Record<Move, string>> = { walk: '身體', jump: '跳', attack: '攻擊', skill: '特殊攻擊', fall: '摔下來' };
+const ABOUT: Partial<Record<Move, string>> = { walk: '移動', jump: '跳', attack: '攻擊', skill: '特殊攻擊', hide: '躲藏和拉門', hit: '身體', fall: '摔下來' };
 
 type Bench_ = { current: Bench | null };
 
@@ -171,15 +173,11 @@ function About() {
   const { width, depth, height } = sizeOf(id);
   const gap = gapOf(id);
   const centimetres = (v: number) => Math.round(v * 100);
-  const moves = movesOf(id);
-  const made = moves.filter((m) => m.made).length;
   return (
     <p class="note">
       寬 {centimetres(width)}、深 {centimetres(depth)}、高 {centimetres(height)} 公分。
-      {moves.length > 0 && `動作做好 ${made}／${moves.length}。`}
-      {character && 'ready' in character && (character.ready ? '已經放進遊戲。' : '還沒放進遊戲，只有這裡看得到。')}
+      {character?.ready === false && '還沒放進遊戲，只有這裡看得到。'}
       {gap > ALLOWED_GAP && <b>外形跟碰撞範圍差了 {Math.round(gap)} 公分，要修。</b>}
-      {character && '外形、大小和動作不在這裡改。'}
     </p>
   );
 }
@@ -252,24 +250,41 @@ function Notices() {
   );
 }
 
+/** Groups without any number to tune are only there to be looked at, and stay folded until somebody wants to. */
+const unfolded = signal(!hasNumbers(owner.peek()));
 function Shelf() {
   const chosen = view.value === 'tune' ? owner.value : null;
+  const pictures = useMemo(() => thumbnails(allFurniture.map((f) => f.id)), []);
   return (
     <nav class="shelf" aria-label="要看哪一個">
-      {SHELF.map((g) => (
-        <section key={g.name}>
-          <h2>{g.name}</h2>
-          {g.items.map((i) => {
-            const count = changedOf(i.id);
-            return (
-              <button type="button" key={i.id} aria-pressed={i.id === chosen} onClick={() => show(i.id)}>
-                <span>{i.name}</span>
-                {count > 0 && <em aria-label={`改了 ${count} 項`}>{count}</em>}
-              </button>
-            );
-          })}
-        </section>
-      ))}
+      {SHELF.map((g) => {
+        const folds = !g.items.some((i) => hasNumbers(i.id));
+        const open = !folds || unfolded.value;
+        return (
+          <section key={g.name}>
+            <h2>
+              {folds ? (
+                <button type="button" class="quiet" aria-expanded={open} onClick={() => (unfolded.value = !open)}>
+                  {g.name}（{g.items.length}）
+                </button>
+              ) : (
+                g.name
+              )}
+            </h2>
+            {open &&
+              g.items.map((i) => {
+                const count = changedOf(i.id);
+                return (
+                  <button type="button" key={i.id} aria-pressed={i.id === chosen} onClick={() => show(i.id)}>
+                    {pictures[i.id] && <img src={pictures[i.id]} alt="" width="36" height="36" />}
+                    <span>{i.name}</span>
+                    {count > 0 && <em aria-label={`改了 ${count} 項`}>{count}</em>}
+                  </button>
+                );
+              })}
+          </section>
+        );
+      })}
     </nav>
   );
 }

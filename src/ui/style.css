@@ -186,7 +186,7 @@ kbd {
 
 .picker {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
   min-width: 0;
 }
@@ -208,6 +208,23 @@ kbd {
   width: 100%;
   max-width: 92px;
   height: auto;
+}
+.picker .moves {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 0.95rem;
+}
+.moves div {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+}
+.moves dt {
+  color: var(--soft-ink);
+}
+.moves dd {
+  margin: 0;
 }
 
 .lobby {
@@ -480,7 +497,7 @@ kbd {
     grid-column: 1 / -1;
   }
   .picker {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
   .entry {
     align-items: flex-start;

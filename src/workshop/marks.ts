@@ -48,6 +48,14 @@ function sector(from: number, to: number, radius: number): Point[] {
   const arc = Array.from({ length: STEPS + 1 }, (_, i) => at(from + ((to - from) * i) / STEPS, radius));
   return whole ? arc : [[0, 0], ...arc];
 }
+/** What a bar covers that is `half` as thick to each side and turns about one of its ends. */
+function swept(from: number, to: number, length: number, half: number): Point[] {
+  const far = length + half;
+  const more = Math.asin(half / far);
+  if (to - from + 2 * more >= 2 * Math.PI) return sector(0, 2 * Math.PI, far);
+  const [, ...arc] = sector(from - more, to + more, far);
+  return [at(from - Math.PI / 2, half), ...arc, at(to + Math.PI / 2, half)];
+}
 /** A rectangle with everything within `grow` of it. `ahead` stretches it to the front. */
 function rounded(halfWidth: number, halfDepth: number, grow: number, ahead: number): Point[] {
   const corners: Point[] = [
@@ -67,7 +75,7 @@ function rounded(halfWidth: number, halfDepth: number, grow: number, ahead: numb
 export function outlineOf(area: Area, size: { width: number; depth: number }, ahead: number): Point[] {
   if (area.kind === 'around') return rounded(size.width / 2, size.depth / 2, area.grow, ahead);
   const half = area.kind === 'cone' ? Math.acos(area.cosine) : 0;
-  const points = area.kind === 'cone' ? sector(-half, half, area.range) : sector(area.from, area.to, area.length + area.half);
+  const points = area.kind === 'cone' ? sector(-half, half, area.range) : swept(area.from, area.to, area.length, area.half);
   // Whoever runs ahead covers this at the start, at the end, and in between.
   return ahead > 0 ? hull([...points, ...points.map(([x, z]): Point => [x, z + ahead])]) : points;
 }

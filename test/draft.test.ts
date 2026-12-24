@@ -63,9 +63,9 @@ describe('the draft', () => {
     page.turn('vacuum', 'hp', 120);
     const again = await load();
     expect(again.published.value).toEqual({ vacuum: { speed: 3, hp: 90 } });
-    expect(again.list()).toEqual(['vacuum.hp 90→120', 'vacuum.speed 3→2.6']);
+    expect(again.list()).toEqual(['vacuum.speed 3→2.6', 'vacuum.hp 90→120']);
     again.publish({ vacuum: { speed: 3, hp: 90 } });
-    expect(again.list()).toEqual(['vacuum.hp 90→120', 'vacuum.speed 3→2.6']);
+    expect(again.list()).toEqual(['vacuum.speed 3→2.6', 'vacuum.hp 90→120']);
     expect(again.clashes.value).toEqual([]);
   });
 
@@ -74,7 +74,7 @@ describe('the draft', () => {
     page.turn('sofa', 'speed', 2);
     page.turn('sofa', 'hp', 150);
     page.publish({ fridge: { hp: 200 } });
-    expect(page.list()).toEqual(['sofa.hp 1→150', 'sofa.speed 2.6→2']);
+    expect(page.list()).toEqual(['sofa.speed 2.6→2', 'sofa.hp 1→150']);
     page.undo();
     // The fridge does not turn up as a change that nobody made.
     expect(page.list()).toEqual(['sofa.speed 2.6→2']);

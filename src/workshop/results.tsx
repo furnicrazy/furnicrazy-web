@@ -69,7 +69,7 @@ function Timeline({ id, slot }: { id: string; slot: Slot }) {
   );
 }
 
-/** What the numbers of one group come to, tried out with the rules of the game. */
+/** What the numbers of one topic come to, tried out with the rules of the game. */
 export function Results() {
   const tried = effects.value;
   if (!tried || tried.id !== model.value) return null;

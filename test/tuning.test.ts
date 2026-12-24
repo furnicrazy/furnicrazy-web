@@ -2,20 +2,19 @@ import { createWorld, makeActor, makeBody, type Rules, step, type World } from '
 import { dialsOf, fullName, type Numbers, onlyChanges, readTuning, readyFurniture } from 'furnicrazy-core/content';
 import type { ServerMessage } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
-import { differences, rebase, release, restore, toFile, toPublish, turnTo } from '../src/tuning/change.ts';
+import { detach, differences, rebase, release, restore, toFile, toPublish, turnTo } from '../src/tuning/change.ts';
 import { measure, rulesFor, secondsToBreak } from '../src/tuning/measure.ts';
 import { odditiesOf, odditiesOfAdult, usesToBreak } from '../src/tuning/oddities.ts';
 import { inWords } from '../src/tuning/problems.ts';
 import { adviceFor } from '../src/workshop/advice.ts';
-import { attackersOf, FACTS, tryOut } from '../src/workshop/facts.ts';
-import { matches } from '../src/tuning/find.ts';
+import { attackersOf, FACTS, topicOf, tryOut } from '../src/workshop/facts.ts';
 import { readNumber, stepped } from '../src/workshop/typing.ts';
 import { empty } from './floor.ts';
 import { Practice } from '../src/play/practice.ts';
 import { hitsOf, outlineOf } from '../src/workshop/marks.ts';
 
 /** Whether an attack does anything to a pouf that stands `z` metres in front and `x` to the side; null if there is no room for it. */
-function touches(rules: Rules, id: string, x: number, z: number): boolean | null {
+function touches(rules: Rules, id: string, slot: 'attack' | 'skill', x: number, z: number): boolean | null {
   const [kind, pouf] = [rules.kinds[id]!, rules.kinds.pouf!];
   if (Math.abs(x) < (kind.width + pouf.width) / 2 && Math.abs(z) < (kind.depth + pouf.depth) / 2) return null;
   const world = createWorld(empty, 1);
@@ -23,7 +22,7 @@ function touches(rules: Rules, id: string, x: number, z: number): boolean | null
   const me = makeBody(kind, 1, 10, 10, 0, 'floor', [0, 1], makeActor(kind));
   const target = makeBody({ ...pouf, mass: 1e9 }, 2, 10 + x, 10 + z, 0, 'floor', [0, 1], makeActor({ ...pouf, hp: 1e9 }));
   world.bodies = [me, target];
-  step(world, rules, new Map([[1, { mx: 0, my: 0, press: 'attack' }]]));
+  step(world, rules, new Map([[1, { mx: 0, my: 0, press: slot }]]));
   while (me.actor!.action) step(world, rules, new Map());
   return target.hitTick > 0;
 }
@@ -44,6 +43,16 @@ describe('turning a number', () => {
     const followed = turnTo(published, 'vacuum', 'speed', 2.6);
     expect(followed).toEqual({});
     expect(differences(published, followed).map((d) => [d.from, d.to, d.follows])).toEqual([[3, 2.6, true]]);
+  });
+
+  it('gets a value of its own without changing it, and then stays where it is', () => {
+    let draft = detach({}, 'sofa', 'speed');
+    expect(draft).toEqual({ sofa: { speed: 2.6 } });
+    expect(dialsOf('sofa', draft).find((d) => d.key === 'speed')).toMatchObject({ value: 2.6, follows: false });
+    expect(differences({}, draft)).toEqual([]);
+    draft = turnTo(draft, 'shared', 'speed', 3);
+    expect(dialsOf('sofa', draft).find((d) => d.key === 'speed')!.value).toBe(2.6);
+    expect(toPublish(draft, {})).toEqual(draft);
   });
 
   it('never loses a value set by hand when the shared one passes it', () => {
@@ -89,8 +98,8 @@ describe('differences', () => {
     const list = differences({ sofa: { hp: 80 } }, { shared: { speed: 3 }, sofa: { speed: 2 } });
     expect(list.map((d) => [d.owner, d.dial.key, d.from, d.to, d.follows])).toEqual([
       ['shared', 'speed', 2.6, 3, false],
-      ['sofa', 'hp', 80, 1, true],
       ['sofa', 'speed', 2.6, 2, false],
+      ['sofa', 'hp', 80, 1, true],
     ]);
   });
 
@@ -112,9 +121,9 @@ describe('what the numbers come to', () => {
       const usual = tryOut({}, id);
       for (const dial of dialsOf(id)) {
         if (dial.rare || NO_FACT.includes(dial.key)) continue;
-        const say = (numbers: Numbers) => JSON.stringify(FACTS[dial.group]!(numbers === usual.numbers ? usual : tryOut(numbers, id), id));
-        const [some, all] = [stepped(dial.value, 8, dial), dial.most].map((v) => turnTo({}, id, dial.key, v));
-        const isMoved = say(some!) !== say(usual.numbers) || say(all!) !== say(usual.numbers);
+        const say = (numbers: Numbers) => JSON.stringify(FACTS[topicOf(dial)]!(numbers === usual.numbers ? usual : tryOut(numbers, id), id));
+        const [some, ...ends] = [stepped(dial.value, 8, dial), dial.most, dial.least].map((v) => turnTo({}, id, dial.key, v));
+        const isMoved = [some!, ...ends].some((n) => say(n) !== say(usual.numbers));
         if (!isMoved && (await adviceFor(id, some!, {}, new AbortController().signal)).length === 0) vain.push(`${id}: ${fullName(dial)}`);
       }
     }
@@ -129,16 +138,6 @@ describe('what the numbers come to', () => {
     expect(advice!.text).toMatch(/^真的打得到多遠沒有變，還是 1\.49 公尺。要更遠，可以調.*「貼著磨」的攻擊距離/);
     expect(await adviceFor('fridge', { fridge: { 'attack.hit.length': 1.6 } }, {}, stop)).toEqual([]);
     expect(await adviceFor('vacuum', { vacuum: { 'attack.suck.range': 2 } }, {}, stop)).toEqual([]);
-  });
-});
-
-describe('finding a number', () => {
-  it('works with the words people use for it, on every finished piece', () => {
-    for (const id of readyFurniture()) {
-      for (const word of ['攻擊範圍', '攻擊距離', '走路速度', '跳躍高度', '視野範圍']) {
-        expect(dialsOf(id).filter((d) => matches(d, word)).length, `${word} of ${id}`).toBeGreaterThan(0);
-      }
-    }
   });
 });
 
@@ -168,8 +167,8 @@ describe('what is wrong with a file', () => {
   it('is said in words, never in the words of the program', () => {
     const file = (numbers: unknown) => JSON.stringify({ format: 'tuning', formatVersion: 1, name: 'x', numbers });
     const said = (text: string) => readTuning(text).issues.map(inWords);
-    expect(said(file({ sofa: { speed: 99 } }))).toEqual(['單人座沙發的「身體：走路速度」要在 0.5 到 6 之間。']);
-    expect(said(file({ sofa: { speed: '3' } }))).toEqual(['單人座沙發的「身體：走路速度」要填數字。']);
+    expect(said(file({ sofa: { speed: 99 } }))).toEqual(['單人座沙發的「走路速度」要在 0.5 到 6 之間。']);
+    expect(said(file({ sofa: { speed: '3' } }))).toEqual(['單人座沙發的「走路速度」要填數字。']);
     expect(said(file({ sofa: { 'attack.active.dash': 5 } }))).toEqual(['單人座沙發衝得太快：0.35 秒最多衝 3.66 公尺。請縮短距離，或把出招時間加長。']);
     expect(said(file({ vacuum: { 'attack.grind.damage': 999 } }))).toEqual(['吸塵器的「攻擊・貼著磨：傷害」要在 0 到 100 之間。']);
     for (const text of ['{', 'null', '[]', file({ sofa: 3 }), file(3), '{"format":"scene"}', file({ ghost: { hp: 1 } })]) {
@@ -253,7 +252,6 @@ describe('measuring', () => {
 
   it('knows what never hurts, and who is not broken within a minute', () => {
     expect(measure(usual, 'pouf').skill).toMatchObject({ damage: 0, startsAfter: null, reach: 0 });
-    expect(measure(usual, 'sofa').skill).toBeNull();
     const weak = rulesFor({ shared: { hp: 100 }, sofa: { 'attack.hit.damage': 1 } });
     expect(secondsToBreak(weak, 'sofa', 'pouf', 2)).toBeNull();
     expect(secondsToBreak(usual, 'sofa', 'pouf', 2)).toBeLessThan(1.5);
@@ -318,28 +316,26 @@ describe('what is drawn on the floor', () => {
     });
     return within;
   };
-  it('is where an attack hits, for every furniture', () => {
-    for (const id of ['vacuum', 'sofa', 'fridge', 'pouf']) {
-      const size = rules.kinds[id]!;
-      // What only draws things in is drawn as well, but in another colour.
-      const hurting = hitsOf(rules, id, 'attack').filter(({ hit }) => hit.damage > 0);
-      const areas = hurting.map(({ hit, ahead }) => outlineOf(hit.area, size, ahead));
-      let compared = 0;
-      for (let x = -3; x <= 3; x += 0.5) {
-        for (let z = -1; z <= 4; z += 0.5) {
-          const hit = touches(rules, id, x, z);
-          if (hit === null) continue;
-          compared++;
-          // A target that is hit reaches into the area: some point of it lies inside, give or take its own half width.
-          const near = areas.some((points) =>
-            [-0.35, -0.17, 0, 0.17, 0.35].some((dx) => [-0.35, -0.17, 0, 0.17, 0.35].some((dz) => inside(points, x + dx, z + dz))),
-          );
-          if (hit) expect(near, `${id} hits at ${x}, ${z} but nothing is drawn there`).toBe(true);
-          if (areas.some((points) => inside(points, x, z)) && Math.abs(x) < 0.2 && z > 0) expect(hit, `${id} should hit at ${x}, ${z}`).toBe(true);
-        }
+  it.each(readyFurniture().flatMap((id) => (['attack', 'skill'] as const).map((slot) => [id, slot] as const)))('is where it hits: %s, %s', (id, slot) => {
+    const size = rules.kinds[id]!;
+    // What only draws things in is drawn as well, but in another colour.
+    const hurting = hitsOf(rules, id, slot).filter(({ hit }) => hit.damage > 0);
+    const areas = hurting.map(({ hit, ahead }) => outlineOf(hit.area, size, ahead));
+    let compared = 0;
+    for (let x = -3; x <= 3; x += 0.5) {
+      for (let z = -1; z <= 4; z += 0.5) {
+        const hit = touches(rules, id, slot, x, z);
+        if (hit === null) continue;
+        compared++;
+        // A target that is hit reaches into the area: some point of it lies inside, give or take its own half width.
+        const near = areas.some((points) =>
+          [-0.35, -0.17, 0, 0.17, 0.35].some((dx) => [-0.35, -0.17, 0, 0.17, 0.35].some((dz) => inside(points, x + dx, z + dz))),
+        );
+        if (hit) expect(near, `${id} hits at ${x}, ${z} but nothing is drawn there`).toBe(true);
+        if (areas.some((points) => inside(points, x, z)) && Math.abs(x) < 0.2 && z > 0) expect(hit, `${id} should hit at ${x}, ${z}`).toBe(true);
       }
-      expect(compared, id).toBeGreaterThan(50);
     }
+    expect(compared, id).toBeGreaterThan(50);
   });
 });
 
@@ -353,7 +349,15 @@ describe('practice', () => {
     for (let i = 0; i < 100; i++) practice.tick();
     const over = heard.filter((m) => m.t === 'over');
     expect(over).toHaveLength(1);
-    expect(over[0]!.places[0]).toMatchObject({ player: 0, name: '你', kind: 'sofa', place: 1, points: 6, broke: 4, survived: true });
+    expect(over[0]!.places[0]).toMatchObject({
+      player: 0,
+      name: '你',
+      kind: 'sofa',
+      place: 1,
+      points: readyFurniture().length + 2,
+      broke: readyFurniture().length,
+      survived: true,
+    });
     expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.name.startsWith('對手'))).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import { allObjects, dialsOf, readyFurniture, SHARED, type Numbers } from 'furnicrazy-core/content';
+import { allObjects, COMMON, dialsOf, readyFurniture, SHARED, type Dial, type Numbers } from 'furnicrazy-core/content';
 import { ownerName } from '../tuning/change.ts';
 import { measure, outline, rulesFor, type Measured, type Outline, type Strike } from '../tuning/measure.ts';
 import { usesToBreak } from '../tuning/oddities.ts';
@@ -65,7 +65,10 @@ function ofStrike(s: Strike, hp: number): Fact[] {
   ];
 }
 
-/** By the group of numbers that is being looked at: what these come to. */
+/** What a number is about: one part of the abilities, or a whole attack. */
+export const topicOf = ({ group, part }: Dial) => (group === COMMON && part ? part : group);
+
+/** By topic: what its numbers come to. */
 export const FACTS: Record<string, (tried: Tried, id: string) => Fact[]> = {
   攻擊: ({ measured, numbers }) => (measured.attack ? ofStrike(measured.attack, valueOf(numbers, SHARED, 'hp')) : []),
   特殊攻擊({ measured, numbers }, id) {
@@ -76,12 +79,15 @@ export const FACTS: Record<string, (tried: Tried, id: string) => Fact[]> = {
       ...(climb === undefined ? [] : [{ name: '跳得上去的東西', about: '從地板上', text: climbable(climb) }]),
     ];
   },
+  移動: ({ measured, numbers }, id) => [
+    { name: '走 5 公尺', about: '在空地上', text: brief(measured.walk), unit: '秒' },
+    { name: '轉半圈', about: '往反方向走的時候', text: brief(180 / valueOf(numbers, id, 'turn')), unit: '秒' },
+    { name: '不用跳就上得去的東西', about: '從地板上', text: climbable(valueOf(numbers, id, 'stepUp')) },
+  ],
   身體({ measured, numbers }, id) {
     const hp = valueOf(numbers, id, 'hp');
     const uses = attackersOf(numbers).flatMap((a) => usesToBreak(a.attack.damage, hp)?.uses ?? []);
     return [
-      { name: '走 5 公尺', about: '在空地上', text: brief(measured.walk), unit: '秒' },
-      { name: '轉半圈', about: '往反方向走的時候', text: brief(180 / valueOf(numbers, id, 'turn')), unit: '秒' },
       { name: '挨幾次攻擊會壞', about: '被做好的傢俱用普通攻擊打中', ...(uses.length > 0 ? { text: span(uses), unit: '次' } : { text: '不會壞' }) },
       { name: '推著別人走多快', about: '推一件一般的傢俱', text: brief(measured.pushes), unit: '公尺／秒' },
       { name: '被人推著走多快', about: '被一件一般的傢俱推', text: brief(measured.pushed), unit: '公尺／秒' },

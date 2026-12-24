@@ -1,7 +1,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import { known, readTuning, type Numbers } from 'furnicrazy-core/content';
 import { inTab, keep, recall } from '../kept.ts';
-import { differences, rebase, release, restore, toFile, toPublish, turnTo } from './change.ts';
+import { detach, differences, rebase, release, restore, toFile, toPublish, turnTo } from './change.ts';
 import { published } from './published.ts';
 
 /** What a room calls the numbers that somebody is tuning. */
@@ -98,6 +98,7 @@ function change(numbers: Numbers, what = '') {
 export const turn = (owner: string, key: string, value: number) => change(turnTo(draft.value, owner, key, value), `${owner}.${key}`);
 export const putBack = (owner: string, key: string) => change(restore(draft.value, published.value, owner, key));
 export const follow = (owner: string, key: string) => change(release(draft.value, owner, key));
+export const goOwnWay = (owner: string, key: string) => change(detach(draft.value, owner, key));
 /** All of them at once, or those of one owner. */
 export function putAllBack(owner?: string) {
   if (!owner) return change(published.value);

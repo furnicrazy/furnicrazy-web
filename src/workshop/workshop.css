@@ -113,14 +113,32 @@
   font-size: 0.9rem;
   color: #cfc3da;
 }
-.shelf button {
+.shelf section > button {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 8px;
   text-align: left;
 }
+.shelf img {
+  margin: -5px -2px -5px -7px;
+}
+.shelf section > button span {
+  flex: 1;
+}
+.office .shelf h2 .quiet {
+  min-height: 24px;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+.shelf h2 .quiet::before {
+  content: '▸ ';
+}
+.shelf h2 .quiet[aria-expanded='true']::before {
+  content: '▾ ';
+}
 .shelf em,
-.group h2 em {
+.tabs em {
   font-style: normal;
   font-size: 0.8rem;
   padding: 0 8px;
@@ -224,38 +242,44 @@
   display: grid;
   gap: 12px;
 }
-.find {
+/* The tabs stay in sight while a long list is scrolled. */
+.tabs {
+  display: flex;
+  gap: 6px;
+}
+.panel > .tabs {
   position: sticky;
   top: -14px;
   z-index: 1;
-  display: flex;
-  gap: 6px;
   padding: 8px 0;
   background: var(--paper);
 }
-.find input {
+.panel > .tabs button {
   flex: 1;
-  min-width: 0;
-  min-height: 36px;
 }
-.group h2 button {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border: 0;
-  border-bottom: 2px solid var(--line);
-  border-radius: 0;
-  padding: 4px 2px;
-  background: none;
-  font-size: 1.1rem;
+.tabs em {
+  margin-left: 6px;
 }
-.group h2 button span::before {
-  content: '▸ ';
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.intro > span {
+  font-size: 0.83rem;
   color: var(--soft-ink);
 }
-.group h2 button[aria-expanded='true'] span::before {
-  content: '▾ ';
+.office .note .quiet {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.panel h2 {
+  margin-top: 6px;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--line);
+  font-size: 1.1rem;
 }
 .rows {
   display: grid;
@@ -268,7 +292,7 @@
   grid-template: 'name slide field unit' auto 'about about about about' auto / minmax(0, 1fr) 112px 66px 3.6em;
   gap: 0 10px;
   align-items: center;
-  padding: 5px 4px 5px 12px;
+  padding: 3px 4px 3px 10px;
   border-left: 4px solid transparent;
 }
 .dial.changed {
@@ -282,14 +306,23 @@
   text-decoration: underline 2px #2f6bff;
   text-underline-offset: 4px;
 }
-.dial .follows {
-  display: inline-block;
-  margin-left: 7px;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font-size: 0.75rem;
+/* Abilities have a tick at the end: they may go along with the shared number. */
+.dial:has(input[type='checkbox']) {
+  grid-template: 'name slide field unit tick' auto 'about about about about about' auto / minmax(0, 1fr) 96px 66px 3.6em 26px;
+}
+.dial input[type='checkbox'] {
+  grid-area: tick;
+  justify-self: end;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--vacuum);
+}
+/* What follows is told quietly; what is a piece's own stands out. */
+.dial:has(input[type='checkbox']:checked) input[type='text'] {
   color: var(--soft-ink);
+  background: #f4ead6;
 }
 .dial .step {
   display: none;
@@ -327,6 +360,7 @@
   flex-wrap: wrap;
   gap: 0 12px;
   font-size: 0.83rem;
+  line-height: 1.3;
   color: var(--soft-ink);
 }
 .dial .about:empty {
@@ -343,9 +377,14 @@
   padding: 8px 12px;
 }
 .rows h3 {
-  padding: 12px 12px 2px;
+  margin: 8px 0 2px;
+  padding: 0 0 2px 10px;
+  border-bottom: 1px solid #eadfca;
   font-size: 0.95rem;
   color: var(--soft-ink);
+}
+.rows h3:first-child {
+  margin-top: 0;
 }
 .dial .odd,
 .dial .wrong {
@@ -528,23 +567,29 @@
 .table thead th:first-child {
   z-index: 2;
 }
-.table thead small,
-.table .group-name small {
+.table thead small {
   display: block;
   font-size: 0.8rem;
   color: var(--soft-ink);
 }
+.table .about-move {
+  min-width: 9em;
+  white-space: normal;
+}
+.table .follows .cell {
+  color: #a8997f;
+}
 .number {
   display: grid;
-  grid-template-columns: 1fr 3.4em;
+  grid-template-columns: auto minmax(3.6em, 1fr) 3.4em;
   align-items: center;
   gap: 0 6px;
 }
 .number > small {
   color: var(--soft-ink);
 }
-.number .part {
-  grid-column: 1 / -1;
+.number > :first-child:not(.part) {
+  grid-column: 2;
 }
 .number .wrong {
   grid-column: 1 / -1;
@@ -701,12 +746,15 @@ ul.versions time {
   .shelf section {
     display: contents;
   }
-  .shelf h2 {
+  .shelf h2:not(:has(button)) {
     display: none;
   }
-  .shelf button {
+  .shelf h2 {
     flex: none;
-    gap: 6px;
+    align-self: center;
+  }
+  .shelf section > button {
+    flex: none;
     min-height: 40px;
   }
   .preview {
@@ -799,8 +847,15 @@ ul.versions time {
   .side {
     overflow: visible;
   }
-  .find {
+  .panel > .tabs {
     position: static;
+  }
+  .tabs button {
+    flex: 1;
+    min-height: 44px;
+  }
+  .tools .tabs {
+    width: 100%;
   }
   .dial {
     grid-template: 'name less field more' auto 'unit slide slide slide' auto 'about about about about' auto / minmax(0, 1fr) 44px 78px 44px;
@@ -808,6 +863,14 @@ ul.versions time {
     padding: 9px 4px 9px 12px;
     border-bottom: 1px solid #eadfca;
     scroll-margin-top: 54vh;
+  }
+  .dial:has(input[type='checkbox']) {
+    grid-template: 'name less field more' auto 'unit slide slide tick' auto 'about about about about' auto / minmax(0, 1fr) 44px 78px 44px;
+  }
+  .dial input[type='checkbox'] {
+    justify-self: center;
+    width: 26px;
+    height: 26px;
   }
   .dial .unit {
     font-size: 0.83rem;

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef } from 'preact/hooks';
 import { dialsOf, played, type DialValue } from 'furnicrazy-core/content';
 import { release } from '../tuning/change.ts';
-import { draft, follow, putBack } from '../tuning/draft.ts';
+import { draft, follow, goOwnWay, putBack } from '../tuning/draft.ts';
 import { published } from '../tuning/published.ts';
-import { isFurniture, mistakeOf, sharedDials } from './state.ts';
+import { isAbility, mistakeOf } from './state.ts';
 import { digits, useTyping, withUnit } from './typing.ts';
 
 const HOLD_MS = 450;
@@ -53,20 +53,18 @@ function WaysBack({ owner, dial, before, changed }: Pick<Props, 'owner' | 'dial'
   const { key, unit } = dial;
   const own = draft.value[owner]?.[key] !== undefined;
   const ownPublished = published.value[owner]?.[key] !== undefined;
-  const shared = isFurniture(owner) ? sharedDials.value.get(key) : undefined;
   const original = dialsOf(owner, release(draft.value, owner, key)).find((d) => d.key === key)!.value;
   const back = (text: string, go: (owner: string, key: string) => void) => (
     <button type="button" class="quiet" onClick={() => go(owner, key)}>
       {text}
     </button>
   );
-  // Where the published number follows as well, following is the same as going back to it.
-  const toPublished = changed && (ownPublished || !shared);
-  const toFirst = own && !shared && ownPublished && original !== before.value;
+  // An ability whose published number is the shared one goes back with its tick.
+  const toPublished = changed && (ownPublished || !isAbility(owner, dial));
+  const toFirst = own && ownPublished && !isAbility(owner, dial) && original !== before.value;
   return (
     <>
       {toPublished && back(`還原成正式的 ${withUnit(before.value, unit)}`, putBack)}
-      {own && shared && back(`改成跟著共用（${withUnit(shared.value, unit)}）`, follow)}
       {toFirst && back(`改成最初的 ${withUnit(original, unit)}`, follow)}
     </>
   );
@@ -81,9 +79,11 @@ interface Props {
   changed: boolean;
   /** Why it may not be meant. */
   odd: string[];
+  /** Of a shared number: who has one of their own, in words. */
+  apart?: string;
   onTurn(dial: DialValue): void;
 }
-export function DialRow({ owner, dial, before, changed, odd, onTurn }: Props) {
+export function DialRow({ owner, dial, before, changed, odd, apart, onTurn }: Props) {
   const id = useId();
   const typing = useTyping(owner, dial, onTurn);
   const { least, most, step, unit } = dial;
@@ -92,10 +92,7 @@ export function DialRow({ owner, dial, before, changed, odd, onTurn }: Props) {
   const inGame = played(dial.value).toFixed(2);
   return (
     <div class={changed ? 'dial changed' : 'dial'} data-key={dial.key}>
-      <label for={id}>
-        {dial.name}
-        {dial.follows && <small class="follows">共用</small>}
-      </label>
+      <label for={id}>{dial.name}</label>
       <input
         type="range"
         aria-label={dial.name}
@@ -134,9 +131,18 @@ export function DialRow({ owner, dial, before, changed, odd, onTurn }: Props) {
       />
       <Step name={`${dial.name}加一點`} sign="＋" go={() => typing.nudge(1)} />
       <span class="unit">{unit}</span>
+      {isAbility(owner, dial) && (
+        <input
+          type="checkbox"
+          aria-label={`${dial.name}跟共用`}
+          checked={dial.follows}
+          onChange={(e) => (e.currentTarget.checked ? follow : goOwnWay)(owner, dial.key)}
+        />
+      )}
       <p class="about" id={`${id}-about`}>
         {dial.about && <span>{dial.about}</span>}
         {dial.follows && !changed && dial.value !== before.value && <span>跟著共用一起變了，正式的是 {digits(before.value)}</span>}
+        {apart && <span>不會跟著變：{apart}</span>}
         {changed && isPlayedInTicks && inGame !== dial.value.toFixed(2) && <span>遊戲裡是 {digits(Number(inGame))} 秒</span>}
         <WaysBack owner={owner} dial={dial} before={before} changed={changed} />
       </p>

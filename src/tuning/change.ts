@@ -18,8 +18,11 @@ function put(numbers: Numbers, owner: string, key: string, value: number | undef
 /** Takes one number back to what is published: its value there, or none of its own. */
 export const restore = (draft: Numbers, published: Numbers, owner: string, key: string) => put(draft, owner, key, valueOf(published, owner, key));
 
-/** Gives up the number's own value, so that it follows the shared one or its file. */
+/** Gives up the number's own value, so that it follows the shared one or, in an attack, its file. */
 export const release = (draft: Numbers, owner: string, key: string) => put(draft, owner, key, undefined);
+
+/** Gives one number a value of its own, the one it has now: it no longer moves along with the shared one. */
+export const detach = (draft: Numbers, owner: string, key: string) => put(draft, owner, key, dialsOf(owner, draft).find((d) => d.key === key)?.value);
 
 /** Turns one number. Set to what it would be without a value of its own, it has none, and follows again. */
 export function turnTo(draft: Numbers, owner: string, key: string, value: number): Numbers {

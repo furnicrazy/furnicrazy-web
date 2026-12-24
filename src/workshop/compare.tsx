@@ -1,15 +1,18 @@
 import { computed, signal } from '@preact/signals';
+import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { allFurniture, dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
+import { allFurniture, COMMON, dialsOf, SHARED, type DialValue } from 'furnicrazy-core/content';
 import { ownerName } from '../tuning/change.ts';
 import { draft } from '../tuning/draft.ts';
 import { measure, rulesFor, secondsToBreak, type Measured, type Strike } from '../tuning/measure.ts';
-import { byGroup } from './panel.tsx';
-import { isReady, mistakeOf, show, turnedOf } from './state.ts';
+import { characters } from '../render/looks.ts';
+import { isReady, mistakeOf, openTab, show, tab, TABS, turnedOf } from './state.ts';
 import { digits, useTyping } from './typing.ts';
 
 const furniture = allFurniture.map((f) => f.id);
 const columns = [SHARED, ...furniture];
+/** What the numbers come to stands beside the numbers themselves. */
+const showsResults = signal(false);
 
 interface Tried extends Measured {
   /** Seconds to break one of the kind compared with, who only stands there. */
@@ -56,8 +59,10 @@ const RESULTS: { name: string; unit: string; of(m: Tried): number | null | undef
   { name: '走 5 公尺', unit: '秒', of: (m) => m.walk },
 ];
 
+const TIMING = '時間';
 interface Row {
-  group: string;
+  /** A smaller heading that it stands under. */
+  part: string;
   name: string;
   unit: string;
   rare: boolean;
@@ -68,16 +73,19 @@ interface Row {
 const rows = computed<Row[]>(() => {
   const all = new Map<string, Row>();
   for (const id of columns) {
-    for (const d of dialsOf(id, draft.value)) {
-      const key = `${d.group}/${d.name}`;
+    for (const d of dialsOf(id, draft.value).filter((x) => x.group === tab.value)) {
+      const part = d.group === COMMON || d.part === TIMING ? d.part! : '';
+      const key = `${part}/${d.name}`;
       let row = all.get(key);
-      if (!row) all.set(key, (row = { group: d.group, name: d.name, unit: d.unit, rare: true, cells: new Map() }));
+      if (!row) all.set(key, (row = { part, name: d.name, unit: d.unit, rare: true, cells: new Map() }));
       row.rare &&= d.rare === true;
       row.cells.set(id, [...(row.cells.get(id) ?? []), d]);
     }
   }
   // What only the shared numbers have cannot be compared.
-  return [...all.values()].filter((r) => furniture.some((id) => r.cells.has(id))).toSorted((a, b) => byGroup(a.group, b.group));
+  const listed = [...all.values()].filter((r) => furniture.some((id) => r.cells.has(id)));
+  // What an attack reaches and does comes first, whichever piece has it; how long it takes comes last.
+  return tab.value === COMMON ? listed : listed.toSorted((a, b) => Number(a.part === TIMING) - Number(b.part === TIMING));
 });
 
 /** What others are compared with where the furniture hits in more than one way: the way that hurts most. */
@@ -108,17 +116,17 @@ function goDown(from: HTMLElement) {
 }
 
 /** A number that turns into a field when it is pressed. */
-function Cell({ id, dial, percent, changed }: { id: string; dial: DialValue; percent: string; changed: boolean }) {
+function Cell({ id, dial, percent, changed, part }: { id: string; dial: DialValue; percent: string; changed: boolean; part: string | undefined }) {
   const [open, setOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const typing = useTyping(id, dial);
   useEffect(() => field.current?.select(), [open]);
   const wrong = typing.problem ?? mistakeOf(id, dial.key);
-  const label = `${ownerName(id)}的${dial.part ?? ''}${dial.name}`;
+  const label = `${ownerName(id)}的${part ?? ''}${dial.name}`;
   return (
     <div class={changed ? 'number changed' : 'number'}>
-      {dial.part && dial.part !== '時間' && <small class="part">{dial.part}</small>}
+      {part && <small class="part">{part}</small>}
       {open ? (
         <input
           ref={field}
@@ -173,19 +181,23 @@ function Pick({ name, value, choose, ids }: { name: string; value: string; choos
   );
 }
 
+/** Every ability of every piece, or one of the attacks, or what they come to, side by side. */
 export function Compare() {
   useTrying();
   const base = baseline.value;
+  const abilities = !showsResults.value && tab.value === COMMON;
+  // Only abilities can be shared.
+  const shownColumns = abilities ? columns : furniture;
   const turned = new Map(columns.map((id) => [id, turnedOf(id)]));
   const inPair = (id: string) => (pair.value.includes(id) ? 'column in-pair' : 'column');
+  const where = (id: string) => `${inPair(id)}${id === base ? ' base' : ''}`;
   const results = RESULTS.map((r) => ({
     ...r,
     name: r.name === '打壞一個站著不動的' ? `打壞一個站著不動的${ownerName(base)}` : r.name,
     values: new Map(furniture.map((id) => [id, tried.value[id] ? r.of(tried.value[id]) : undefined])),
   })).filter((r) => !onlyDifferent.value || differ([...r.values.values()].map(text)));
-  const values = (r: Row) => furniture.filter((id) => r.cells.has(id)).map((id) => r.cells.get(id)!.map((d) => digits(d.value)).join('、')); // prettier-ignore
+  const values = (r: Row) => furniture.filter((id) => r.cells.has(id)).map((id) => [...new Set(r.cells.get(id)!.map((d) => digits(d.value)))].join('、')); // prettier-ignore
   const shown = rows.value.filter((r) => (onlyDifferent.value ? differ(values(r)) : !r.rare || withRare.value || differ(values(r))));
-  const groups = [...new Set(shown.map((r) => r.group))];
   const several = shown.map((r) => r.cells.get(base) ?? []).find((c) => c.length > 1 && c[0]!.part !== c[1]!.part);
   const name = (label: string, unit: string) => (
     <th scope="row">
@@ -193,102 +205,120 @@ export function Compare() {
       {unit && <span class="unit">{unit}</span>}
     </th>
   );
+  const about = (id: string) => {
+    const f = allFurniture.find((x) => x.id === id);
+    return showsResults.value || abilities ? undefined : (tab.value === '攻擊' ? f?.attack : f?.skill)?.about;
+  };
+  const toggle = (label: string, state: typeof withRare) => (
+    <button type="button" aria-pressed={state.value} onClick={() => (state.value = !state.value)}>
+      {label}
+    </button>
+  );
   return (
     <div class="wide">
       <div class="row tools">
+        <nav class="tabs" aria-label="要比什麼">
+          {TABS.map((t) => (
+            <button
+              type="button"
+              key={t}
+              aria-pressed={!showsResults.value && tab.value === t}
+              onClick={() => {
+                showsResults.value = false;
+                openTab(t);
+              }}
+            >
+              {t}
+            </button>
+          ))}
+          <button type="button" aria-pressed={showsResults.value} onClick={() => (showsResults.value = true)}>
+            實際效果
+          </button>
+        </nav>
         <span class="pair">
-          <Pick name="左邊" value={pair.value[0]} ids={columns} choose={(id) => (pair.value = [id, pair.value[1]])} />
-          <Pick name="右邊" value={pair.value[1]} ids={columns} choose={(id) => (pair.value = [pair.value[0], id])} />
+          <Pick name="左邊" value={pair.value[0]} ids={shownColumns} choose={(id) => (pair.value = [id, pair.value[1]])} />
+          <Pick name="右邊" value={pair.value[1]} ids={shownColumns} choose={(id) => (pair.value = [pair.value[0], id])} />
         </span>
         <label>
           跟誰比 <Pick name="跟誰比" value={base} ids={furniture} choose={(id) => (baseline.value = id)} />
         </label>
-        <button type="button" aria-pressed={onlyDifferent.value} onClick={() => (onlyDifferent.value = !onlyDifferent.value)}>
-          只看不一樣的
-        </button>
-        <button type="button" aria-pressed={withRare.value} onClick={() => (withRare.value = !withRare.value)}>
-          比較少用的也列出來
-        </button>
+        {toggle('只看不一樣的', onlyDifferent)}
+        {!abilities && !showsResults.value && toggle('比較少用的也列出來', withRare)}
       </div>
       <p class="note">
-        點數字就能改。百分比是跟{ownerName(base)}比，多不一定好，少不一定不好。
-        {several && `${ownerName(base)}有不只一種打法，比的是「${chief(several, base)!.part}」。`}
+        {showsResults.value ? '照遊戲規則試打出來的，沒有算進躲開、被牆擋住和對方還手。' : '點數字就能改。'}
+        {abilities && '淡色的跟著共用，深色的是自己的。'}
+        百分比是跟{ownerName(base)}比，多不一定好，少不一定不好。
+        {!showsResults.value && several && `${ownerName(base)}有不只一種打法，比的是「${chief(several, base)!.part}」。`}
       </p>
       <div class="table">
         <table>
           <thead>
             <tr>
               <th scope="col">數值</th>
-              {columns.map((id) => (
-                <th scope="col" key={id} class={`${inPair(id)}${id === base ? ' base' : ''}`}>
+              {shownColumns.map((id) => (
+                <th scope="col" key={id} class={where(id)}>
                   <button type="button" class="quiet" onClick={() => show(id)}>
-                    {id === SHARED ? '共用' : ownerName(id)}
+                    {id === SHARED ? '共用' : characters[id]!.name}
                   </button>
+                  {about(id) && <small class="about-move">{about(id)}</small>}
                   {id !== SHARED && !isReady(id) && <small>還沒放進遊戲</small>}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            <tr class="group-name">
-              <th scope="colgroup" colSpan={columns.length + 1}>
-                實際效果
-                <small>照遊戲規則試打出來的，沒有算進躲開、被牆擋住和對方還手。</small>
-              </th>
-            </tr>
-            {results.map((r) => (
-              <tr key={r.name}>
-                {name(r.name, r.unit)}
-                {columns.map((id) => (
-                  <td key={id} class={`${inPair(id)}${id === base ? ' base' : ''}`}>
-                    {id !== SHARED && (
-                      <div class="number">
-                        <span>{text(r.values.get(id))}</span>
-                        <small>{id === base ? '' : against(r.values.get(id), r.values.get(base))}</small>
-                      </div>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-          {groups.map((g) => (
-            <tbody key={g}>
-              <tr class="group-name">
-                <th scope="colgroup" colSpan={columns.length + 1}>
-                  {g}
-                </th>
-              </tr>
-              {shown
-                .filter((r) => r.group === g)
-                .map((r) => (
+            {showsResults.value
+              ? results.map((r) => (
                   <tr key={r.name}>
                     {name(r.name, r.unit)}
-                    {columns.map((id) => {
-                      const cells = r.cells.get(id) ?? [];
-                      const compared = chief(r.cells.get(base) ?? [], base);
-                      return (
-                        <td key={id} class={`${inPair(id)}${id === base ? ' base' : ''}`}>
-                          {cells.length === 0 && id !== SHARED && '－'}
-                          {cells.map((d) => (
-                            <Cell
-                              key={d.key}
-                              id={id}
-                              dial={d}
-                              changed={turned.get(id)!.has(d.key)}
-                              percent={id !== base && compared ? against(d.value, compared.value) : ''}
-                            />
-                          ))}
-                        </td>
-                      );
-                    })}
+                    {furniture.map((id) => (
+                      <td key={id} class={where(id)}>
+                        <div class="number">
+                          <span>{text(r.values.get(id))}</span>
+                          <small>{id === base ? '' : against(r.values.get(id), r.values.get(base))}</small>
+                        </div>
+                      </td>
+                    ))}
                   </tr>
+                ))
+              : shown.map((r, i) => (
+                  <Fragment key={`${r.part}/${r.name}`}>
+                    {r.part !== (shown[i - 1]?.part ?? '') && (
+                      <tr class="group-name">
+                        <th scope="colgroup" colSpan={shownColumns.length + 1}>
+                          {r.part}
+                        </th>
+                      </tr>
+                    )}
+                    <tr>
+                      {name(r.name, r.unit)}
+                      {shownColumns.map((id) => {
+                        const cells = r.cells.get(id) ?? [];
+                        const compared = chief(r.cells.get(base) ?? [], base);
+                        return (
+                          <td key={id} class={`${where(id)}${cells[0]?.follows ? ' follows' : ''}`}>
+                            {cells.length === 0 && '－'}
+                            {cells.map((d) => (
+                              <Cell
+                                key={d.key}
+                                id={id}
+                                dial={d}
+                                part={cells.length > 1 ? d.part : undefined}
+                                changed={turned.get(id)!.has(d.key)}
+                                percent={id !== base && id !== SHARED && compared ? against(d.value, compared.value) : ''}
+                              />
+                            ))}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </Fragment>
                 ))}
-            </tbody>
-          ))}
+          </tbody>
         </table>
       </div>
-      {shown.length + results.length === 0 && <p class="note">全部都一樣。</p>}
+      {(showsResults.value ? results : shown).length === 0 && <p class="note">全部都一樣。</p>}
     </div>
   );
 }

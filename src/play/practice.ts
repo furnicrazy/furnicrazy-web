@@ -67,6 +67,7 @@ export class Practice {
     const scene = compileScene(sceneSchema.parse(file), objectRules);
     const { world, seats } = createMatch(scene, this.rules, kind ? [kind, ...kinds] : kinds, kinds, seed);
     this.world = world;
+    Computer.prepare(world);
     this.me = kind ? seats[0]! : -1;
     // They leave each other alone as long as the player is there, so that there is always somebody to practise with; then they
     // play it out among themselves. Where nobody plays, they only walk about.

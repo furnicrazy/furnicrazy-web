@@ -7,6 +7,7 @@ import { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
 import { Practice } from '../play/practice.ts';
 import { drawing } from '../render/cannot_draw.ts';
+import { FullScreen } from './full_screen.tsx';
 import { HowTo } from './how_to.tsx';
 import { NoPicture } from './no_picture.tsx';
 import { SettingsForm } from './settings_form.tsx';
@@ -104,6 +105,7 @@ export function Entry() {
               </button>
             </div>
             <HowTo />
+            <FullScreen />
             <FurniturePicker chosen={pick.value} />
             <details>
               <summary>練習時的玩法和房子</summary>

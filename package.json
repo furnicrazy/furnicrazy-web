@@ -1,6 +1,6 @@
 {
   "name": "furnicrazy-web",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Web client of furnicrazy: drawing, controls, lobby and match screens, and the workshop for single objects.",
   "private": true,
   "type": "module",

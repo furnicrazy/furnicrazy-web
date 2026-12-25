@@ -17,6 +17,11 @@
     system-ui,
     sans-serif;
   color: var(--ink);
+  /* What a notch, round corners and the line at the bottom take away. */
+  --cut-top: env(safe-area-inset-top, 0px);
+  --cut-right: env(safe-area-inset-right, 0px);
+  --cut-bottom: env(safe-area-inset-bottom, 0px);
+  --cut-left: env(safe-area-inset-left, 0px);
 }
 * {
   box-sizing: border-box;
@@ -112,6 +117,12 @@ input:not([type='range']) {
 input[type='range'] {
   accent-color: var(--sofa);
 }
+/* iPhones zoom in on a field with smaller text than this, and the page stays cut off on all sides afterwards. */
+@media (pointer: coarse) {
+  :is(input, select, textarea) {
+    font-size: max(16px, 1em) !important;
+  }
+}
 kbd {
   font: inherit;
 }
@@ -162,6 +173,7 @@ kbd {
   display: flex;
   align-items: center;
   padding: clamp(12px, 5vw, 72px);
+  padding-left: max(clamp(12px, 5vw, 72px), var(--cut-left));
   overflow: auto;
 }
 .entry-card {
@@ -243,6 +255,7 @@ kbd {
   overflow: auto;
   background: var(--wood);
   padding: clamp(12px, 3vw, 32px);
+  padding-inline: max(clamp(12px, 3vw, 32px), var(--cut-left), var(--cut-right));
   display: grid;
   gap: 14px;
   align-content: start;
@@ -605,10 +618,19 @@ details .settings {
   margin-top: 12px;
 }
 
+/* Two thumbs anywhere on the picture must not zoom it. */
+.touch,
 .touch .stage,
 .stick-area,
 .thumbs {
   touch-action: none;
+}
+.touch .menu {
+  touch-action: pan-y;
+}
+.touch .stage,
+.stick-area,
+.thumbs {
   user-select: none;
   -webkit-user-select: none;
 }
@@ -638,8 +660,8 @@ details .settings {
 }
 .thumbs {
   position: absolute;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: max(12px, env(safe-area-inset-bottom));
+  right: max(12px, var(--cut-right));
+  bottom: max(12px, var(--cut-bottom));
   display: grid;
   grid-template: 'use hide skill' 64px '. jump attack' 84px / 64px 64px 84px;
   gap: 10px;
@@ -677,8 +699,8 @@ details .settings {
   background: var(--lamp);
 }
 .touch .status {
-  left: 12px;
-  top: 12px;
+  left: max(12px, var(--cut-left));
+  top: max(12px, var(--cut-top));
   bottom: auto;
   width: min(236px, 48%);
   padding: 8px 12px;
@@ -687,7 +709,7 @@ details .settings {
 }
 .touch .left {
   top: auto;
-  bottom: 12px;
+  bottom: max(12px, var(--cut-bottom));
   left: 50%;
   translate: -50%;
   white-space: nowrap;
@@ -704,13 +726,14 @@ details .settings {
     font-size: 0.85rem;
   }
 }
-.touch .menu-button {
-  top: 10px;
-  right: 10px;
+.touch .menu-button,
+.touch .menu {
+  top: max(10px, var(--cut-top));
+  right: max(10px, var(--cut-right));
 }
 .touch .chat.in-match {
-  right: 10px;
-  top: 60px;
+  right: max(10px, var(--cut-right));
+  top: calc(max(10px, var(--cut-top)) + 50px);
   bottom: auto;
   width: min(260px, 40%);
   text-align: right;
@@ -719,6 +742,30 @@ details .settings {
   color: var(--ink);
   min-height: 34px;
   padding: 2px 12px;
+}
+/* With the bars of a browser there is little height, and the thumbs need all of it: talking goes beside the menu. */
+@media (orientation: landscape) {
+  .touch .chat.in-match {
+    top: max(10px, var(--cut-top));
+    right: calc(max(10px, var(--cut-right)) + 76px);
+  }
+  .touch .chat.in-match:not(.open) {
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 8px;
+    width: min(340px, 40%);
+  }
+  .touch .chat.in-match:not(.open) button {
+    flex: none;
+    min-height: 40px;
+  }
+  .touch .chat.in-match:not(.open) li:nth-last-child(n + 4) {
+    display: none;
+  }
+  .touch .chat.in-match.open ul {
+    max-height: 52px;
+  }
 }
 .links {
   display: flex;

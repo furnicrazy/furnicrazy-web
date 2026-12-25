@@ -6,6 +6,7 @@ import { Keyboard } from '../play/keyboard.ts';
 import type { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
 import { cannotDraw, drawing } from '../render/cannot_draw.ts';
+import { FullScreen } from './full_screen.tsx';
 import { NoPicture } from './no_picture.tsx';
 import { takeTouch } from '../play/touch.ts';
 import { Chat } from './chat.tsx';
@@ -154,6 +155,7 @@ function Menu() {
       <h2>{isTouch.value ? '聲音' : '按鍵和聲音'}</h2>
       {!isTouch.value && <KeySettings />}
       <Volume />
+      <FullScreen />
       <div class="row">
         <button type="button" class="main" onClick={() => (focus.value = 'match')}>
           留在房間

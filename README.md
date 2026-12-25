@@ -6,6 +6,7 @@
 
 - `index.html` 是遊戲，`editor.html` 是畫房子的編輯器，`workshop.html` 是傢俱後台。
 - 電腦用鍵盤，按鍵可以自己改；手機左手拇指移動，右手按鈕攻擊。
+- iPhone 和 iPad 加入主畫面後，從主畫面打開就是全螢幕；Android 的首頁和對戰選單裡有「全螢幕」按鈕。
 - 傢俱後台要用 Google 帳號登入，只有伺服器名單上的人進得去。可以單獨看一件傢俱、做每個動作、調整數值、並排比較、存版本，也可以直接用調過的數值試玩。數值清單、上下限和效果都來自 `furnicrazy-core`，新增傢俱不用改後台。
 - 聲音全部由程式合成，沒有音檔。只有看得到的東西會出聲。
 - 自己的傢俱一按鍵就動：網頁用跟伺服器相同的規則先算，收到伺服器的結果再校正。
@@ -50,6 +51,7 @@ The web client of furnicrazy: drawing, controls, sound, lobby, a house editor, a
 
 - `index.html` is the game, `editor.html` the house editor, `workshop.html` the back office.
 - Computers use the keyboard, with keys of one's choice; phones use the left thumb to move and buttons on the right.
+- On iPhones and iPads the game fills the screen when it is opened from the home screen; on Android there is a button for that on the first page and in the menu of a match.
 - The back office takes a sign-in with Google, and only accounts on the server's list get in. It shows a single piece of furniture and everything it can do, and lets its numbers be tuned, compared side by side, kept as versions, and tried out in a match. The list of numbers, their bounds and their effects come from `furnicrazy-core`; a new piece needs no change here.
 - All sounds are synthesised, there are no sound files. Only what is in sight can be heard.
 - Own furniture answers at once: the page runs the same rules as the server and is corrected by what the server says.

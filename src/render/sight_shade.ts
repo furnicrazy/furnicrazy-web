@@ -22,7 +22,7 @@ import type { Frame } from './frame.ts';
 import { looks } from './looks.ts';
 
 /** How sight ends on screen. All in metres. */
-export const SHADE = {
+const SHADE = {
   /** Half width of the soft edge along everything that blocks sight. */
   softness: 0.42,
   /** Over this distance the picture fades out towards the end of sight. */

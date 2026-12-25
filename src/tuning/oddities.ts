@@ -33,7 +33,7 @@ export function usesToBreak(damage: number, hp: number): { uses: number; fewerFr
   return { uses, fewerFrom: uses > 1 ? Math.ceil(hp / (uses - 1)) : null };
 }
 /** Seconds to break somebody who only stands there; infinite if it never hurts. */
-export function secondsFor({ damage, startsAfter, again }: Outline, hp: number): number {
+function secondsFor({ damage, startsAfter, again }: Outline, hp: number): number {
   const needed = usesToBreak(damage, hp);
   return needed ? (startsAfter ?? 0) + (needed.uses - 1) * again : Infinity;
 }

@@ -31,7 +31,7 @@ const NO_SIZE = { width: 0, depth: 0, height: 0 };
 export const characters: Record<string, Character | Furniture> = {};
 for (const character of [...allFurniture, ...allNpcs]) {
   characters[character.id] = character;
-  const motions: Record<string, MotionRef> = { hide: { clip: 'drowsy' } };
+  const motions: Record<string, MotionRef> = {};
   // A character's own clips are kept apart from others of the same name.
   for (const [name, clip] of Object.entries(character.clips ?? {})) clips[`${character.id}/${name}`] = clip;
   for (const [name, motion] of Object.entries(character.model.motions ?? {})) {

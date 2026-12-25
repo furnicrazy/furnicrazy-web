@@ -1,6 +1,6 @@
 {
   "name": "furnicrazy-web",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Web client of furnicrazy: drawing, controls, lobby and match screens, and the workshop for single objects.",
   "private": true,
   "type": "module",
@@ -19,7 +19,7 @@
   "dependencies": {
     "@fontsource/huninn": "^5.3.2",
     "@preact/signals": "^2.12.0",
-    "furnicrazy-core": "https://github.com/beethoreven/furnicrazy-core/releases/download/v0.6.0/furnicrazy-core-0.6.0.tgz",
+    "furnicrazy-core": "https://github.com/beethoreven/furnicrazy-core/releases/download/v2.0.0/furnicrazy-core-2.0.0.tgz",
     "msgpackr": "^2.1.4",
     "preact": "^11.3.0",
     "three": "^0.188.0"

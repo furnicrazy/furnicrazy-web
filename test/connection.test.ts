@@ -106,6 +106,20 @@ it('notices when nothing comes any more, sooner during a match, and takes the sa
   expect(states.at(-1)).toBe('open');
 });
 
+it('stops asking at once when nobody can come in now, and says why', async () => {
+  const asked = vi.fn();
+  for (const [answer, why] of [
+    [() => new Response(JSON.stringify({ core: CORE_VERSION, closed: 'used_up' })), 'used_up'],
+    [() => new Response(null, { status: 429 }), 'busy'],
+  ] as const) {
+    asked.mockClear();
+    vi.stubGlobal('fetch', async () => (asked(), answer()));
+    const { ends, states } = await join('ABCDE');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([ends, states.at(-1), asked.mock.calls.length, FakeSocket.all.length]).toEqual([[why], 'closed', 1, 0]);
+  }
+});
+
 it('gives up at last, and pressing the button then leads back to the same place', async () => {
   const { ends } = await join();
   last().accept();

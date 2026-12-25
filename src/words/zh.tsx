@@ -8,6 +8,7 @@ const lasts = (seconds: number) => (seconds < 120 ? `${seconds} 秒` : `${Math.c
 const COVERED = { whole: '完全蓋住了，沒人看得到', part: '有一部分露在外面' };
 type Covered = keyof typeof COVERED;
 type Key = (action: Action) => ComponentChildren;
+const USED_UP = '今天玩的人太多，伺服器的流量用完了。明天早上八點以後再來。';
 
 export const zh = {
   game: '傢俱瘋',
@@ -38,6 +39,8 @@ export const zh = {
       version: '遊戲更新了，請重新整理頁面。',
       bad: '連線出了問題，請再試一次。',
       busy: '現在同時在線上的人太多，過一會兒再試。',
+      idle: '你很久沒有動作，位子先讓給別人了。想玩的話，再加入一次。',
+      used_up: USED_UP,
       updating: '伺服器正在更新，過幾分鐘再試。',
       unreachable: '連不上伺服器。檢查網路後再試一次。',
     } satisfies Record<End, string> as Record<End, string>,
@@ -69,7 +72,9 @@ export const zh = {
         case 'not_begun':
           return '對戰沒有開始成功，請再試一次。';
         case 'used_up':
-          return '今天玩的人太多，伺服器的流量用完了。明天早上八點以後再來。';
+          return USED_UP;
+        case 'too_slow':
+          return '這間房子太複雜，伺服器算不過來，所以動作會變慢。牆、樓梯和物件少一點就會正常。';
       }
     },
     decoy: '這件是假的，打不壞，只會被推開。會長眼睛的才是對手。',
@@ -317,7 +322,7 @@ export const zh = {
     slanted: (id: string) => `牆「${id}」要是水平或垂直的。`,
     size: (id: string) => `「${id}」不能是這個大小。`,
     noFloor: (players: string) => `擺不下 ${players} 個玩家的傢俱，請加大擺放區。`,
-    complicated: () => '牆和樓梯太多了，伺服器檢查不完，請減少一些。',
+    complicated: () => '牆、樓梯和物件太多，或是擠在同一個地方，伺服器算不過來。請減少一些，或分散一點。',
     look: (id: string) => `「${id}」的樣子遊戲裡沒有。`,
     number: (id: string) => `「${id}」有數字太大、太小或不對。`,
     houseSize: () => '房子的寬或深太大或太小。',

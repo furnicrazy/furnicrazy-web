@@ -133,13 +133,14 @@ function receive(message: Exclude<Told, Snapshot> | ServerMessage) {
       return news(words.news.said(message.news));
     case 'decoy':
       return news(words.news.decoy);
+    case 'here':
     case 'bye':
       return;
   }
 }
 
 /** After these there is no such room any more. */
-const GONE: End[] = ['unknown_room', 'removed', 'restarting'];
+const GONE: End[] = ['unknown_room', 'removed', 'restarting', 'used_up'];
 export function enter(name: string, code?: string, seat?: string) {
   keepText('furnicrazy.name', name);
   farewell.value = null;

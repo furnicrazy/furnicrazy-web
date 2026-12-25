@@ -1,5 +1,5 @@
 import { Packr } from 'msgpackr';
-import { CORE_VERSION, PROTOCOL, type ClientMessage, type Farewell, type ServerMessage } from 'furnicrazy-core/protocol';
+import { CORE_VERSION, PROTOCOL, type ClientMessage, type Farewell, type ServerMessage, type ServerVersion } from 'furnicrazy-core/protocol';
 import { freeSeat, keepSeat } from './seats.ts';
 import { server, WAKING_SECONDS } from './server.ts';
 
@@ -39,8 +39,11 @@ async function wake(): Promise<End | null> {
       const response = await fetch(new URL('/version', server), { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
       // A server from before this could be asked.
       if (response.status === 404) return 'updating';
+      // Asked too often from here. To go on asking would not help.
+      if (response.status === 429) return 'busy';
       if (response.ok) {
-        const { core } = (await response.json()) as { core?: string };
+        const { core, closed } = (await response.json()) as Partial<ServerVersion>;
+        if (closed) return closed;
         return core && isOlder(core, CORE_VERSION) ? 'updating' : null;
       }
     } catch {

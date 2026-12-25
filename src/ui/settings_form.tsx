@@ -91,7 +91,7 @@ function Bring({ what, own, explain, onBrought, children }: BringProps) {
     try {
       const text = await file.text();
       const wrong = await tell.bring(what, text);
-      setIssues(wrong.map(explain));
+      setIssues(wrong.map((issue) => explain(issue)));
       if (wrong.length === 0) onBrought?.(text);
     } catch {
       setIssues([w.failed]);

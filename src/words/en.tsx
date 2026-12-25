@@ -5,6 +5,7 @@ const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 const lasts = (seconds: number) => (seconds < 120 ? many(seconds, 'second') : many(Math.ceil(seconds / 60), 'minute'));
 const list = new Intl.ListFormat('en-US');
 const are = (names: string[]) => `${list.format(names)} ${names.length === 1 ? 'is' : 'are'}`;
+const USED_UP = 'So many people played today that the server has used up its traffic. Come back after midnight UTC.';
 const COVERED = { whole: 'fully covered, nobody can see you', part: 'but part of you sticks out' };
 
 export const en: Words = {
@@ -34,6 +35,8 @@ export const en: Words = {
       version: 'The game was updated. Please reload the page.',
       bad: 'Something went wrong with the connection. Please try again.',
       busy: 'Too many people are online right now. Try again in a moment.',
+      idle: 'You did nothing for a long time, so your place went to somebody else. Join again if you want to play.',
+      used_up: USED_UP,
       updating: 'The server is being updated. Try again in a few minutes.',
       unreachable: 'Cannot reach the server. Check your network and try again.',
     },
@@ -65,7 +68,9 @@ export const en: Words = {
         case 'not_begun':
           return 'The match could not start. Please try again.';
         case 'used_up':
-          return 'So many people played today that the server has used up its traffic. Come back after midnight UTC.';
+          return USED_UP;
+        case 'too_slow':
+          return 'This house is too complicated for the server, so everything moves slower. It helps to use fewer walls, stairs and objects.';
       }
     },
     decoy: 'That one is a fake: it cannot be broken, only pushed. Opponents are the ones that grow eyes.',
@@ -304,7 +309,8 @@ export const en: Words = {
     slanted: (id) => `The wall “${id}” has to be horizontal or vertical.`,
     size: (id) => `“${id}” cannot have this size.`,
     noFloor: (players) => `There is no room for the furniture of ${players} players. Enlarge the furniture areas.`,
-    complicated: () => 'There are too many walls and stairs for the server to check. Remove a few.',
+    complicated: () =>
+      'There are too many walls, stairs and objects, or too many of them in one place, for the server to handle. Remove a few or spread them out.',
     look: (id) => `The game does not have the look of “${id}”.`,
     number: (id) => `“${id}” has a number that is too large, too small or not valid.`,
     houseSize: () => 'The width or depth of the house is too large or too small.',

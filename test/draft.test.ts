@@ -107,6 +107,36 @@ describe('the draft', () => {
     expect(page.list()).toEqual(['sofa.hp 1→150']);
   });
 
+  it('keeps a number that was put back, also when another tab has not heard of the newest ones', async () => {
+    const newest = { sofa: { speed: 2.4 } };
+    const a = await load();
+    const hearA = [...listeners];
+    // The second tab was opened before anything was published.
+    const b = await load();
+    const hearB = [...listeners];
+    a.publish(newest);
+    for (const heard of hearB) heard({ key: 'furnicrazy.published' });
+    expect(b.published.value).toEqual(newest);
+    a.turn('sofa', 'speed', 2);
+    for (const heard of hearB) heard({ key: 'furnicrazy.tuning' });
+    b.turn('fridge', 'speed', 2);
+    for (const heard of hearA) heard({ key: 'furnicrazy.tuning' });
+    expect(a.list()).toEqual(['sofa.speed 2.4→2', expect.stringContaining('fridge.speed')]);
+  });
+
+  it('stays with the newest numbers when an older answer comes late', async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal('fetch', () => new Promise<Response>((done) => (answer = done)));
+    await load();
+    const { published, readNewest, take } = await import('../src/tuning/published.ts');
+    const file = (speed: number) => JSON.stringify({ format: 'tuning', formatVersion: 1, name: 'x', numbers: { sofa: { speed } } });
+    const slow = readNewest();
+    take(file(3), true);
+    answer(new Response(file(2)));
+    await slow;
+    expect(published.value).toEqual({ sofa: { speed: 3 } });
+  });
+
   it('can still be undone after it was published, one step at a time', async () => {
     const page = await load();
     page.turn('sofa', 'hp', 150);

@@ -15,7 +15,6 @@ import {
   stepToFacing,
   step,
   storeyOf,
-  toTicks,
   withoutEnd,
   type Blocker,
   type Body,
@@ -51,6 +50,12 @@ const HURRY = 1.03;
 const SLOWER = 0.03;
 const MOST_SLOWER = 0.08;
 
+/**
+ * Numbers every input of this page, whatever match it is for. A match that is joined again goes on counting: the server
+ * takes only what comes after the last one, and something from before the connection was lost may still arrive.
+ */
+let lastInput = 0;
+
 interface Track {
   id: number;
   samples: { tick: number; body: WireBody }[];
@@ -81,7 +86,7 @@ export class MatchClient {
   private slip = { x: 0, y: 0, z: 0 };
   private stride = 0;
   private pending: Input[] = [];
-  private seq = 0;
+  private isCutOff = false;
   private latest: Snapshot | null = null;
   private shownTick = 0;
   private seconds = 0;
@@ -100,7 +105,7 @@ export class MatchClient {
     this.world = createWorld(this.scene, 0);
     this.world.hz = start.hz;
     this.roaming = { x: this.scene.size[0] / 2, y: this.scene.size[1] / 2, z: 0 };
-    this.ears = new Ears((id) => {
+    this.ears = new Ears(start.hz, (id) => {
       const mover = this.world.movers.find((m) => m.id === id);
       return { x: mover?.homeX ?? 0, y: mover?.homeY ?? 0 };
     });
@@ -149,10 +154,15 @@ export class MatchClient {
     return 1 / (this.hz * pace);
   }
 
+  /** The connection is lost. If it comes back, a match client of its own goes on, and nothing of this one may get in its way. */
+  cutOff() {
+    this.isCutOff = true;
+  }
+
   receive(snapshot: Snapshot) {
     this.latest = snapshot;
-    this.ears.snapshot(snapshot);
     for (const body of snapshot.on) this.note(body, snapshot.tick);
+    this.ears.snapshot(snapshot);
     for (const id of snapshot.off) {
       const track = this.tracks.get(id);
       if (track) track.lostAt = this.seconds;
@@ -163,7 +173,7 @@ export class MatchClient {
 
   private note(body: WireBody, tick: number) {
     let track = this.tracks.get(body.id);
-    this.ears.other(track?.samples.at(-1)?.body, body);
+    this.ears.other(track?.samples.at(-1)?.body, body, tick);
     if (!track || track.lostAt !== null) {
       track = { id: body.id, samples: [], since: this.seconds, lostAt: null, stride: 0, last: null };
       this.tracks.set(body.id, track);
@@ -236,8 +246,8 @@ export class MatchClient {
     this.wish = intent;
     if (!this.me && !this.broken && intent.press === 'jump') this.otherStorey();
     this.ears.self(this.me);
-    if (!this.me || !this.latest) return;
-    const input: Input = { t: 'in', seq: ++this.seq, ...intent };
+    if (!this.me || !this.latest || this.isCutOff) return;
+    const input: Input = { t: 'in', seq: ++lastInput, ...intent };
     this.send(input);
     this.pending.push(input);
     this.before = { x: this.me.x, y: this.me.y, z: this.me.z };
@@ -354,7 +364,7 @@ export class MatchClient {
     const b = samples[1] ?? a;
     const k = b.tick === a.tick ? 1 : Math.min(1, Math.max(0, (this.shownTick - a.tick) / (b.tick - a.tick)));
     const now = this.shownTick >= b.tick ? b : a;
-    const later = Math.max(0, this.shownTick - now.tick) / this.hz;
+    const secondsSince = (tick: number) => (Math.max(now.tick, this.shownTick) - tick) / this.hz;
     const x = mix(a.body.x, b.body.x, k);
     const y = mix(a.body.y, b.body.y, k);
     const [ax, ay] = stepToFacing(a.body.facing);
@@ -370,24 +380,24 @@ export class MatchClient {
       z: mix(a.body.z, b.body.z, k),
       ux: mix(ax, bx, k),
       uy: mix(ay, by, k),
-      struck: struck === undefined ? undefined : struck + later,
+      struck: struck === undefined ? undefined : secondsSince(struck),
       alive: alive && {
-        since: alive.since + later,
+        since: secondsSince(alive.since),
         moving: alive.moving,
         stride: track.stride,
-        action: alive.action && this.motionOf(kind, alive.action, later),
+        action: alive.action && this.motionOf(kind, alive.action, secondsSince(alive.action.from)),
       },
       light: 1,
     };
   }
 
-  private motionOf(kind: string, action: { id: string; phase: number; progress: number }, later: number) {
-    // What people do is told in seconds.
-    if (this.rules.kinds[kind]!.npc) return { motion: action.id.split('.').at(-1)!, at: action.progress + later };
+  /** `seconds`: since the phase began. */
+  private motionOf(kind: string, action: { id: string; phase: number }, seconds: number) {
+    if (this.rules.kinds[kind]!.npc) return { motion: action.id.split('.').at(-1)!, at: seconds };
     const def = this.rules.actions[action.id];
     if (!def || action.id === 'door.slide') return undefined;
     const length = def.phases[action.phase]?.seconds ?? 1;
-    const at = action.phase + Math.min(1, action.progress + later / length);
+    const at = action.phase + Math.min(1, seconds / length);
     // The clip for hiding spends its first half with open eyes.
     if (action.id.endsWith('.hide')) return { motion: 'hide', at: at * 2 };
     const motion = action.id.split('.').at(-1)!;
@@ -420,15 +430,11 @@ export class MatchClient {
       struck: struck < 0.5 ? struck : undefined,
     };
     if (actor.hidden) return drawn;
-    const phase = running && this.rules.actions[running.id]!.phases[running.phase]!;
     drawn.alive = {
       since: (this.world.tick - actor.revealedTick) / this.hz,
       moving: Math.hypot(me.x - this.before.x, me.y - this.before.y) > 1e-4,
       stride: this.stride,
-      action:
-        running && phase
-          ? this.motionOf(me.kind, { id: running.id, phase: running.phase, progress: running.ticks / toTicks(this.world, phase.seconds) }, 0)
-          : undefined,
+      action: running ? this.motionOf(me.kind, running, running.ticks / this.hz) : undefined,
     };
     return drawn;
   }

@@ -6,7 +6,9 @@ import { ROOM_CODE } from 'furnicrazy-core/protocol';
 import { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
 import { Practice } from '../play/practice.ts';
+import { drawing } from '../render/cannot_draw.ts';
 import { HowTo } from './how_to.tsx';
+import { NoPicture } from './no_picture.tsx';
 import { SettingsForm } from './settings_form.tsx';
 import { codeInAddress, connection, enter, farewell, pick, practising, practise, returning } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
@@ -43,8 +45,8 @@ function Diorama() {
       const t = (performance.now() - began) / 9000;
       return { mx: Math.cos(t) * 0.09, my: Math.sin(t * 1.3) * 0.06 };
     };
-    const player = new Player(canvas.current!, client!, { intent: drift, beforeTick: () => house.tick(), afterTick() {} }, false);
-    return () => player.dispose();
+    const player = drawing(() => new Player(canvas.current!, client!, { intent: drift, beforeTick: () => house.tick(), afterTick() {} }, false));
+    return () => player?.dispose();
   }, []);
   return <canvas ref={canvas} class="stage" aria-hidden="true" />;
 }
@@ -66,6 +68,7 @@ export function Entry() {
         }}
       >
         <h1>傢俱瘋</h1>
+        <NoPicture />
         <p class="lead">你是一件傢俱。混在假的裡面，別被認出來。</p>
         {farewell.value && <p class="problem">{REASONS[farewell.value]}</p>}
         {waiting ? (

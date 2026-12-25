@@ -7,12 +7,12 @@ import { Lit } from './sight_shade.ts';
 /** x, height, y */
 type Point = [number, number, number];
 
-const PLAIN: Record<string, [top: string, side: string]> = {
-  steps: ['#fbdcae', '#c98a50'],
-  ...Object.fromEntries(allWallLooks.map((w) => [w.id, [w.top, w.side] as const])),
-};
-const objectOf: Record<string, FixedObject> = Object.fromEntries(allObjects.map((o) => [o.rules.look, o]));
-const coloursOf = (look: string): [string, string] => objectOf[look]?.colours ?? PLAIN[look] ?? ['#ff00ff', '#880088'];
+const PLAIN = new Map<string, [top: string, side: string]>([
+  ['steps', ['#fbdcae', '#c98a50']],
+  ...allWallLooks.map((w): [string, [string, string]] => [w.id, [w.top, w.side]]),
+]);
+const objectOf = new Map<string, FixedObject>(allObjects.map((o) => [o.rules.look, o]));
+const coloursOf = (look: string): [string, string] => objectOf.get(look)?.colours ?? PLAIN.get(look) ?? ['#ff00ff', '#880088'];
 const EDGE = '#c98a50';
 
 class MeshBuilder {
@@ -83,10 +83,10 @@ class MeshBuilder {
   }
 }
 
-const floorOf: Record<string, Floor> = Object.fromEntries(allFloors.map((f) => [f.id, f]));
+const floorOf = new Map<string, Floor>(allFloors.map((f) => [f.id, f]));
 /** Lays the pieces of a floor in rows. */
 function layFloor(b: MeshBuilder, area: Rect, height: number, look: string) {
-  const { piece, colours, joint, shift = 0 } = floorOf[look] ?? allFloors[0]!;
+  const { piece, colours, joint, shift = 0 } = floorOf.get(look) ?? allFloors[0]!;
   const [x0, y0, x1, y1] = area;
   const [w, d] = piece;
   if (joint) b.top(area, height, joint.colour);
@@ -110,7 +110,7 @@ const areaOf = (s: Solid): Rect => [s.x - s.hx, s.y - s.hy, s.x + s.hx, s.y + s.
 /** Which brightness each fixed or sliding object uses. */
 export function brightnessSlots(scene: Scene): Map<string, number> {
   const slots = new Map<string, number>();
-  for (const s of scene.solids) if (objectOf[scene.looks[s.id]!]) slots.set(s.id, slots.size + 1);
+  for (const s of scene.solids) if (objectOf.has(scene.looks[s.id]!)) slots.set(s.id, slots.size + 1);
   return slots;
 }
 
@@ -132,7 +132,7 @@ export function houseMesh(scene: Scene, storey: number, slots: Map<string, numbe
     const leadsHere = look === 'steps' && solid.storey === storey - 1 && leadsUp(scene, solid);
     if (solid.storey !== storey && !leadsHere) continue;
     if (look === 'steps') step(b, solid);
-    else if (look === 'house_door' || !objectOf[look]) b.block(areaOf(solid), solid.bottom, solid.top, look, Lit.Wall, Lit.Wall, 0);
+    else if (look === 'house_door' || !objectOf.has(look)) b.block(areaOf(solid), solid.bottom, solid.top, look, Lit.Wall, Lit.Wall, 0);
     else fixedObject(b, solid, look, scene.turns[solid.id] ?? 0, slots.get(solid.id)!);
   }
   return b.build();
@@ -156,12 +156,12 @@ function fixedObject(b: MeshBuilder, solid: Solid, look: string, turn: number, s
   // What hides nothing is seen like the floor it lies on.
   const isFlat = !solid.blocksSight;
   const litTop = solid.stand || isFlat ? Lit.Floor : Lit.Object;
-  const { model } = objectOf[look]!;
+  const { model } = objectOf.get(look)!;
   if (model) return b.model(modelGeometry(model), solid, turn, isFlat ? Lit.Floor : Lit.Object, slot);
   const [x0, y0, x1, y1] = areaOf(solid);
   b.block([x0, y0, x1, y1], solid.bottom, solid.top, look, litTop, isFlat ? Lit.Floor : Lit.Object, slot);
   const lengthwise = solid.hx > solid.hy;
-  for (const [a0, c0, a1, c1, colour, lift = 0.004] of objectOf[look]?.patches ?? []) {
+  for (const [a0, c0, a1, c1, colour, lift = 0.004] of objectOf.get(look)?.patches ?? []) {
     const [u0, v0, u1, v1] = lengthwise ? [a0, c0, a1, c1] : [c0, a0, c1, a1];
     b.top([x0 + (x1 - x0) * u0, y0 + (y1 - y0) * v0, x0 + (x1 - x0) * u1, y0 + (y1 - y0) * v1], solid.top + lift, colour, litTop, slot);
   }

@@ -296,10 +296,11 @@ export class Bench {
 
   private drawn(body: Body, part: number): Drawn {
     const was = this.before.get(body.id) ?? body;
-    const seen = describe(this.world, this.rules, body);
+    const seen = describe(this.world, body);
     const [ux, uy] = stepToFacing(facingToStep(body.ux, body.uy));
     const action = seen.alive?.action;
-    const at = action ? action.phase + action.progress : 0;
+    const since = (tick: number) => this.world.tick - tick;
+    const at = action ? action.phase + since(action.from) / toTicks(this.world, this.rules.actions[action.id]?.phases[action.phase]?.seconds ?? 1) : 0;
     const motion = action?.id.split('.').at(-1);
     const acts = body === this.me && typeof this.doing?.move === 'object' ? this.doing : null;
     const beneath = body.low && this.world.bodies.some((b) => b !== body && isUnder(body, b));
@@ -313,9 +314,9 @@ export class Bench {
       uy,
       light: 1,
       through: beneath,
-      struck: seen.struck,
+      struck: seen.struck === undefined ? undefined : since(seen.struck) / HZ,
       alive: seen.alive && {
-        since: seen.alive.since,
+        since: since(seen.alive.since) / HZ,
         moving: acts ? (acts.move as { walks: boolean }).walks : seen.alive.moving,
         stride: body === this.me ? this.stride : 0,
         action: acts

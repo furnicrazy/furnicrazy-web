@@ -42,11 +42,25 @@ export function take(text: string, isNewest = false): boolean {
   return true;
 }
 
+// Every tab works from the same published numbers. If one of them still had older ones, putting a number back to what it was
+// before would look like no change there, and be lost.
+if (typeof addEventListener === 'function') {
+  addEventListener('storage', (e) => {
+    if (e.key !== STORE) return;
+    const theirs = lastRead();
+    if (theirs.sureUntil < sureUntil) return;
+    ({ sureUntil } = theirs);
+    if (JSON.stringify(theirs.numbers) !== JSON.stringify(published.peek())) published.value = theirs.numbers;
+  });
+}
+
 /** Looks for newer ones. */
 export async function readNewest(): Promise<void> {
   if (Date.now() < sureUntil) return;
   try {
     const response = await fetch(ADDRESS, { signal: AbortSignal.timeout(8000) });
+    // Meanwhile GitHub itself may have said what is newest.
+    if (Date.now() < sureUntil) return;
     if (response.ok) take(await response.text());
     // Without a file, nothing has been published yet.
     else publishedProblem.value = response.status === 404 ? [] : null;

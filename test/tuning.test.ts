@@ -1,6 +1,5 @@
 import { createWorld, makeActor, makeBody, type Rules, step, strokesOf, type World } from 'furnicrazy-core';
 import { classic, dialsOf, fullName, type Numbers, onlyChanges, readTuning, readyFurniture } from 'furnicrazy-core/content';
-import type { ServerMessage } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
 import { detach, differences, rebase, release, restore, toFile, toPublish, turnTo } from '../src/tuning/change.ts';
 import { measure, rulesFor, secondsToBreak } from '../src/tuning/measure.ts';
@@ -10,7 +9,7 @@ import { adviceFor } from '../src/workshop/advice.ts';
 import { attackersOf, FACTS, topicOf, tryOut } from '../src/workshop/facts.ts';
 import { readNumber, stepped } from '../src/workshop/typing.ts';
 import { empty } from './floor.ts';
-import { Practice } from '../src/play/practice.ts';
+import { Practice, type Told } from '../src/play/practice.ts';
 import { outlinesOf } from '../src/workshop/marks.ts';
 
 /** Whether an attack does anything to a pouf that stands `z` metres in front and `x` to the side; null if there is no room for it. */
@@ -361,7 +360,7 @@ describe('what is drawn on the floor', () => {
 
 describe('practice', () => {
   it('goes on when the player is out, until the time is up or one is left', () => {
-    const heard: ServerMessage[] = [];
+    const heard: Told[] = [];
     const practice = new Practice('sofa', (m) => heard.push(m));
     const { world, me } = practice as unknown as { world: World; me: number };
     const overs = () => heard.flatMap((m) => (m.t === 'over' ? [m.places] : []));
@@ -376,7 +375,7 @@ describe('practice', () => {
   });
 
   it('ends with results when only one is left', () => {
-    const heard: ServerMessage[] = [];
+    const heard: Told[] = [];
     const practice = new Practice('sofa', (m) => heard.push(m), { numbers: 'own' }, { numbers: { sofa: { speed: 1 } } });
     const { world, me } = practice as unknown as { world: World; me: number };
     expect(heard[0]).toMatchObject({ t: 'start', numbers: { sofa: { speed: 1 } } });

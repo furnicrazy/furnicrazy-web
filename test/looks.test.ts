@@ -30,9 +30,9 @@ describe('furniture that has hidden again', () => {
       go(3, 0, 'attack');
       go(3, 0, 'skill');
       go(1, 0, 'jump');
-      expect(told(world, rules, me).alive, id).toBeDefined();
+      expect(told(world, me).alive, id).toBeDefined();
       go(2, 0, 'hide');
-      const [mine, theirs] = [told(world, rules, me), told(world, rules, decoy)];
+      const [mine, theirs] = [told(world, me), told(world, decoy)];
       expect(Object.keys(mine), id).toEqual(Object.keys(theirs));
       expect([mine.alive, mine.struck, theirs.alive, theirs.struck], id).toEqual([undefined, undefined, undefined, undefined]);
       expect(poseOf(looks[id]!.motions, clips, undefined, undefined), id).toBe(REST);

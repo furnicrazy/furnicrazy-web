@@ -83,7 +83,7 @@ export function SettingsForm({ values, locked = false }: { values: Record<string
 }
 
 /** Lets the host bring something from a file, or what was made in this browser. */
-function Bring({ what, own, explain, children }: BringProps) {
+function Bring({ what, own, explain, onBrought, children }: BringProps) {
   const [issues, setIssues] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -91,7 +91,10 @@ function Bring({ what, own, explain, children }: BringProps) {
     if (!file) return;
     setBusy(true);
     try {
-      setIssues((await tell.bring(what, await file.text())).map(explain));
+      const text = await file.text();
+      const wrong = await tell.bring(what, text);
+      setIssues(wrong.map(explain));
+      if (wrong.length === 0) onBrought?.(text);
     } catch {
       setIssues(['傳不上去，請再試一次。']);
     }
@@ -128,6 +131,8 @@ interface BringProps {
   /** What was made in this browser, if there is something. */
   own: { label: string; text(): string } | null;
   explain(issue: string): string;
+  /** Called with a file once the server has taken it. */
+  onBrought?(text: string): void;
   children: ComponentChildren;
 }
 
@@ -149,10 +154,10 @@ export function OwnNumbers() {
   const isIn = sent.value !== null && brought.value.numbers === DRAFT_NAME;
   const own = {
     label: isIn ? '我調的數值又改過了，重新帶入' : `用我調的數值（改了 ${count} 項）`,
-    text: () => (sent.value = file),
+    text: () => file,
   };
   return (
-    <Bring what="numbers" explain={inWords} own={count > 0 && !(isIn && sent.value === file) ? own : null}>
+    <Bring what="numbers" explain={inWords} onBrought={(text) => (sent.value = text)} own={count > 0 && !(isIn && sent.value === file) ? own : null}>
       <a href="workshop.html" target="_blank" rel="noreferrer">
         調傢俱的數值
       </a>

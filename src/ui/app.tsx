@@ -49,7 +49,7 @@ function Results() {
               回等待室
             </button>
           ) : (
-            <p class="hint">等 {host} 帶大家回等待室。</p>
+            <p class="hint">等 {host} 帶大家回等待室，最慢一分鐘會自己回去。</p>
           )}
           <button type="button" onClick={leave}>
             {trying.value ? '回後台' : practice.value ? '回首頁' : '離開'}

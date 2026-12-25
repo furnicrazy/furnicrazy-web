@@ -15,6 +15,8 @@ const SENTENCES: [RegExp, (...found: string[]) => string][] = [
   [/^walls\.(\w+): part \d+ is neither horizontal nor vertical$/, (id) => `牆「${id}」要是水平或垂直的。`],
   [/^objects\.(\w+): "(\w+)" cannot have this size$/, (id) => `「${id}」不能是這個大小。`],
   [/^"\w+" has no room for (\d+) players$/, (players) => `擺不下 ${players} 個玩家的傢俱，請加大擺放區。`],
+  [/^"\w+" is too complicated$/, () => '牆和樓梯太多了，伺服器檢查不完，請減少一些。'],
+  [/^(?:surfaces|walls|stairs)\.(\w+): unknown look "\w+"$/, (id) => `「${id}」的樣子遊戲裡沒有。`],
   [/^(?:surfaces|walls|objects|stairs|zones)\.(\w+)\.[\w.]+: (?:Too|Invalid)/, (id) => `「${id}」有數字太大、太小或不對。`],
   [/^size\.\d: /, () => '房子的寬或深太大或太小。'],
   [/^zones: /, () => '至少要有一個擺放區，傢俱才有地方放。'],

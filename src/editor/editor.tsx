@@ -1,16 +1,20 @@
 import '@fontsource/huninn/400.css';
 import { render } from 'preact';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { SceneFile } from 'furnicrazy-core';
 import { allHouses, allObjects, objectRules } from 'furnicrazy-core/content';
 import '../ui/style.css';
-import { drawnHouse, keepHouse } from './drawn_house.ts';
+import { drawnHouse, keepHouse, wholeHouse } from './drawn_house.ts';
 import './editor.css';
 import { add, addOpening, changed, find, FLOOR_LOOKS, LIST_NAMES, move, objectName, problemsOf, snap, subjectOf, type Selected } from './house_file.ts';
 import { Plan } from './plan.tsx';
 import { inChinese } from './problems.ts';
 
 const MOST_UNDO = 60;
+/** What another tab changes within this time is one step for undo: while something is dragged, it keeps every centimetre. */
+const SAME_CHANGE_MS = 2000;
+/** Whether the house as it is to be seen is in this browser: not yet, as nothing has been changed, or not at all. */
+type Kept = 'kept' | 'not yet' | 'no room';
 const CLIMBS = [
   ['north', '往上'],
   ['east', '往右'],
@@ -157,15 +161,38 @@ function Editor() {
   const [selected, setSelected] = useState<Selected | null>(null);
   const [storey, setStorey] = useState(file.storeys[0]!.id);
   const [note, setNote] = useState('');
+  const [kept, setKept] = useState<Kept>(drawnHouse.value ? 'kept' : 'not yet');
   const field = useRef<HTMLInputElement>(null);
   const problems = useMemo(() => problemsOf(file), [file]);
+  /** The house as this tab knows it, for whatever comes from another one. */
+  const known = useRef(file);
 
-  const replace = (next: SceneFile, remember = true) => {
-    if (remember) setUndo([...undo, file].slice(-MOST_UNDO));
+  const show = (next: SceneFile) => {
+    known.current = next;
     setFile(next);
     setNote('');
-    keepHouse(next);
+    setKept(keepHouse(next) ? 'kept' : 'no room');
   };
+  const replace = (next: SceneFile, remember = true) => {
+    if (remember) setUndo([...undo, file].slice(-MOST_UNDO));
+    show(next);
+  };
+  // Another tab that draws the same house goes first: this one takes over what it does, and can undo it.
+  useEffect(() => {
+    let last = -Infinity;
+    return drawnHouse.subscribe((theirs) => {
+      if (!theirs || theirs === known.current) return;
+      const before = known.current;
+      known.current = theirs;
+      const now = performance.now();
+      if (now - last > SAME_CHANGE_MS) setUndo((list) => [...list, before].slice(-MOST_UNDO));
+      last = now;
+      setFile(theirs);
+      setKept('kept');
+      setSelected((s) => (s && find(theirs, s) ? s : null));
+      setStorey((s) => (theirs.storeys.some((x) => x.id === s) ? s : theirs.storeys[0]!.id));
+    });
+  }, []);
   const change = (c: (copy: SceneFile) => void) => replace(changed(file, c));
   const start = (next: SceneFile) => {
     replace(next);
@@ -191,8 +218,8 @@ function Editor() {
   const load = async (f: File | undefined) => {
     if (!f) return;
     try {
-      const next = JSON.parse(await f.text()) as SceneFile;
-      if (next.format !== 'scene' || !Array.isArray(next.storeys) || !Array.isArray(next.size)) throw new Error('no house');
+      const next = wholeHouse(JSON.parse(await f.text()));
+      if (!next) return setNote('這個房子檔案不完整，沒有打開。');
       start(next);
     } catch {
       setNote('這不是房子檔案。');
@@ -228,7 +255,7 @@ function Editor() {
           aria-label="房子的名字"
           onChange={(e) => change((f) => (f.name = e.currentTarget.value.trim() || '我的房子'))}
         />
-        <button type="button" disabled={undo.length === 0} onClick={() => (setFile(undo.at(-1)!), keepHouse(undo.at(-1)!), setUndo(undo.slice(0, -1)))}>
+        <button type="button" disabled={undo.length === 0} onClick={() => (show(undo.at(-1)!), setUndo(undo.slice(0, -1)))}>
           復原
         </button>
         <button type="button" disabled={!selected} onClick={remove}>
@@ -293,7 +320,10 @@ function Editor() {
       <aside>
         <section class="card verdict" role="status">
           {problems.length === 0 ? (
-            <p class="fine">可以玩了，已經存在這個瀏覽器裡。回遊戲就能選「{file.name}」。</p>
+            <p class="fine">
+              可以玩了。
+              {kept === 'kept' ? `已經存在這個瀏覽器裡，回遊戲就能選「${file.name}」。` : kept === 'not yet' && '改任何東西，就會存在這個瀏覽器裡。'}
+            </p>
           ) : (
             <>
               <p>還不能玩：</p>
@@ -315,6 +345,7 @@ function Editor() {
               </ul>
             </>
           )}
+          {kept === 'no room' && <p class="problem">這個瀏覽器存不下，關掉就沒了。請按「存成檔案」。</p>}
           {note && <p class="problem">{note}</p>}
         </section>
         {selected ? (

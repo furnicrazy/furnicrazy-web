@@ -25,12 +25,15 @@ import {
   type Numbers,
   type SettingValue,
 } from 'furnicrazy-core/content';
-import type { ClientMessage, ServerMessage, WireBody } from 'furnicrazy-core/protocol';
+import type { ClientMessage, ServerMessage, SlimSnapshot, Snapshot, WireBody } from 'furnicrazy-core/protocol';
 
 const AFTERMATH_SECONDS = 2;
 const QUIET_SECONDS = 5;
 
 type Input = Extract<ClientMessage, { t: 'in' }>;
+
+/** What a match in this page says: the same as the server, but snapshots in full, as nothing has to be sent. */
+export type Told = Exclude<ServerMessage, SlimSnapshot> | Snapshot;
 
 /** What is played with instead of what comes with the game. */
 export interface Own {
@@ -47,7 +50,7 @@ export class Practice {
   private readonly world: World;
   private readonly me: number;
   private readonly others: [body: number, computer: Computer][];
-  private readonly hear: (message: ServerMessage) => void;
+  private readonly hear: (message: Told) => void;
   private inputs: Input[] = [];
   private ack = 0;
   private known = new Set<number>();
@@ -56,7 +59,7 @@ export class Practice {
   private quietUntil = 0;
 
   /** Without a kind nobody plays: the whole house is shown, for looking on. */
-  constructor(kind: string | null, hear: (message: ServerMessage) => void, settings: Record<string, SettingValue> = {}, own: Own = {}) {
+  constructor(kind: string | null, hear: (message: Told) => void, settings: Record<string, SettingValue> = {}, own: Own = {}) {
     this.hear = hear;
     const mode = modeFor({ ...practiceSettings(), ...settings });
     const seed = Math.floor(Math.random() * 2 ** 31);
@@ -74,7 +77,7 @@ export class Practice {
     const temper = { boldness: kind ? BOLDNESS : 0, spares: (id: number) => id !== this.me && this.isIn };
     this.others = seats.filter((id) => id !== this.me).map((id, i) => [id, new Computer(seed + i, temper)]);
     this.names = new Map(this.others.map(([id], i) => [id, `電腦 ${i + 1}`]));
-    hear({ t: 'start', scene: file, mode: mode.id, seconds: mode.seconds, numbers, hz: world.hz, ticksPerSnapshot: 1 });
+    hear({ t: 'start', scene: file, mode: mode.id, seconds: mode.seconds, numbers, hz: world.hz, ticksPerSnapshot: 1, left: this.players });
   }
 
   /** Whether the player is not out for good. */
@@ -135,7 +138,7 @@ export class Practice {
     const repair = world.repairs.find((r) => r.body.id === this.me);
     const eyes = body ?? repair?.body;
     const view = eyes && viewOf(world, rules, eyes);
-    const { bodies, thrown } = view ?? wholeView(world, rules);
+    const { bodies, thrown } = view ?? wholeView(world);
     const on = [...bodies, ...thrown].map(({ key, ...looks }): WireBody => ({ id: key, ...looks }));
     const ids = new Set(on.map((b) => b.id));
     const off = [...this.known].filter((id) => !ids.has(id));

@@ -19,9 +19,31 @@ class Speaker {
     if (typeof addEventListener !== 'function') return;
     const wake = () => {
       this.context ??= new AudioContext();
-      if (this.context.state === 'suspended') void this.context.resume();
+      this.goOn();
     };
     for (const event of ['pointerdown', 'keydown']) addEventListener(event, wake, { capture: true, passive: true });
+    if (typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void this.comeBack();
+    });
+  }
+
+  /** Besides being suspended, iPhones know an interrupted state, after a call or another app, which does not end by itself. */
+  private goOn() {
+    const { context } = this;
+    if (context && context.state !== 'running' && context.state !== 'closed') void context.resume().catch(() => {});
+  }
+
+  /** Some browsers claim to play after they were in the background, although their time stands still. */
+  private async comeBack() {
+    this.goOn();
+    const { context } = this;
+    if (!context) return;
+    const before = context.currentTime;
+    await new Promise((done) => setTimeout(done, 300));
+    if (context.state !== 'running' || context.currentTime !== before) return;
+    await context.suspend().catch(() => {});
+    this.goOn();
   }
 
   setVolume(volume: number) {

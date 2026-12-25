@@ -32,6 +32,11 @@ function wallPieces(wall: SceneFile['walls'][number]) {
   return pieces;
 }
 
+/** Has a field that is still being typed in take over what is in it, as long as the thing it belongs to is selected. */
+function leaveField() {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 /** The house from above, to drag things about in. */
 export function Plan({ file, storey, selected, select, move, reshape }: Props) {
   const svg = useRef<SVGSVGElement>(null);
@@ -46,6 +51,7 @@ export function Plan({ file, storey, selected, select, move, reshape }: Props) {
     (what: Selected | null, end: number | 'corner' | null = null) =>
     (e: PointerEvent) => {
       e.stopPropagation();
+      leaveField();
       if (what) select(what);
       drag.current = { ...place(e), moved: false, end };
       svg.current!.setPointerCapture(e.pointerId);
@@ -82,7 +88,7 @@ export function Plan({ file, storey, selected, select, move, reshape }: Props) {
       ref={svg}
       class="plan"
       viewBox={`${-MARGIN} ${-MARGIN} ${width + MARGIN * 2} ${depth + MARGIN * 2}`}
-      onPointerDown={() => select(null)}
+      onPointerDown={() => (leaveField(), select(null))}
       onPointerMove={onMove}
       onPointerUp={() => (drag.current = null)}
       onPointerCancel={() => (drag.current = null)}

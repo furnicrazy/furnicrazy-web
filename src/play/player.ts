@@ -3,6 +3,9 @@ import { speaker } from '../audio/speaker.ts';
 import { Stage } from '../render/stage.ts';
 import type { MatchClient } from './match_client.ts';
 
+/** After a longer pause than this, as in a tab that was in the background, what could have been heard meanwhile is over, seconds. */
+const LONG_PAUSE = 0.5;
+
 /** Runs a match on a canvas: a steady tick for the rules, a picture whenever the screen wants one. */
 export class Player {
   private readonly stage: Stage;
@@ -26,7 +29,9 @@ export class Player {
   }
 
   private paint = (now: number) => {
-    const seconds = Math.min(0.25, Math.max(0, (now - this.last) / 1000));
+    const passed = Math.max(0, (now - this.last) / 1000);
+    const seconds = Math.min(0.25, passed);
+    if (passed > LONG_PAUSE) this.client.ears.take();
     this.last = now;
     this.waiting += seconds;
     let tick = this.client.tickSeconds;

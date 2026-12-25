@@ -5,6 +5,12 @@ import { server, WAKING_SECONDS } from './server.ts';
 
 const packr = new Packr({ useRecords: false });
 const RETRY_SECONDS = [0.5, 1, 2, 4, 8, 8, 8, 8];
+/**
+ * A connection can go silent without the browser noticing. During a match something comes many times a second, in a room every
+ * ten seconds, and a new connection is answered at once. After longer than this it counts as lost.
+ */
+const SILENCE_SECONDS = { match: 3, room: 25, opening: 8 };
+const LOOK_MS = 1000;
 
 /** Why it ended. `updating`: the page is newer than the server, which will follow in a few minutes. */
 export type End = Farewell | 'unreachable' | 'updating';
@@ -12,6 +18,8 @@ export type State = 'waking' | 'open' | 'retrying' | 'closed';
 interface Handlers {
   message(message: ServerMessage): void;
   state(state: State): void;
+  /** In a room; `isNew` unless it is the place from before. */
+  seated(isNew: boolean): void;
   /** The end; no more attempts are made. */
   closed(why: End): void;
 }
@@ -41,9 +49,9 @@ async function wake(): Promise<End | null> {
   return 'unreachable';
 }
 
-/** The mark of the numbers that the game server uses now; undefined if it does not tell. Wakes it if need be. */
+/** Has the game server look for newer numbers, and returns the mark of those it uses then; undefined if it does not tell. Wakes it if need be. */
 export async function markOnServer(): Promise<string | undefined> {
-  const response = await fetch(new URL('/health', server), { cache: 'no-store', signal: AbortSignal.timeout(WAKING_SECONDS * 1000) });
+  const response = await fetch(new URL('/numbers', server), { cache: 'no-store', signal: AbortSignal.timeout(WAKING_SECONDS * 1000) });
   return ((await response.json()) as { numbers?: string }).numbers;
 }
 
@@ -56,6 +64,11 @@ export class Connection {
   private readonly on: Handlers;
   private tries = 0;
   private over = false;
+  /** What to expect of the connection, and when something last came. */
+  private doing: keyof typeof SILENCE_SECONDS = 'opening';
+  private heardAt = 0;
+  private lookedAt = 0;
+  private watch: ReturnType<typeof setInterval> | undefined;
 
   /** With a `seat` it goes back to that place; otherwise to a free one of this browser in the room, or a new one. */
   constructor(name: string, room: string | undefined, seat: string | undefined, on: Handlers) {
@@ -81,24 +94,49 @@ export class Connection {
     const socket = new WebSocket(address);
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
+    this.doing = 'opening';
+    this.heardAt = this.lookedAt = performance.now();
+    this.watch ??= setInterval(() => this.look(), LOOK_MS);
     socket.onopen = () => this.send({ t: 'hello', protocol: PROTOCOL, core: CORE_VERSION, name: this.name, room: this.room, seat: this.seat });
     socket.onmessage = ({ data }) => this.receive(packr.unpack(new Uint8Array(data as ArrayBuffer)) as ServerMessage);
     socket.onclose = () => this.lost();
   }
 
+  /** Gives up on a connection that has gone silent. */
+  private look() {
+    const now = performance.now();
+    // Whoever was asleep has not heard anything because of that.
+    if (now - this.lookedAt > LOOK_MS * 3) this.heardAt = now;
+    this.lookedAt = now;
+    const { socket } = this;
+    if (!socket || this.over || now - this.heardAt < SILENCE_SECONDS[this.doing] * 1000) return;
+    // Whatever it still says must not end the next one.
+    socket.onopen = socket.onmessage = socket.onclose = null;
+    socket.close();
+    this.socket = null;
+    this.lost();
+  }
+
   private receive(message: ServerMessage) {
+    this.heardAt = performance.now();
+    if (message.t === 'start') this.doing = 'match';
+    if (message.t === 'room' && message.phase !== 'match') this.doing = 'room';
     if (message.t === 'bye') return this.finish(message.why);
     if (message.t === 'welcome') {
+      const isNew = message.seat !== this.seat;
       this.tries = 0;
+      if (this.doing === 'opening') this.doing = 'room';
       this.room = message.room;
       this.seat = message.seat;
       keepSeat(message.room, message.seat);
       this.on.state('open');
+      this.on.seated(isNew);
     }
     this.on.message(message);
   }
 
   private lost() {
+    this.socket = null;
     if (this.over) return;
     const wait = RETRY_SECONDS[this.tries++];
     if (wait === undefined) return this.finish('unreachable');
@@ -108,8 +146,7 @@ export class Connection {
 
   private finish(why: End) {
     if (this.over) return;
-    this.over = true;
-    this.socket?.close();
+    this.close();
     this.on.state('closed');
     this.on.closed(why);
   }
@@ -139,6 +176,7 @@ export class Connection {
 
   close() {
     this.over = true;
+    clearInterval(this.watch);
     this.socket?.close();
   }
 }

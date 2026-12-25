@@ -5,6 +5,8 @@ import { keyName } from '../play/keys.ts';
 import { Keyboard } from '../play/keyboard.ts';
 import type { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
+import { cannotDraw, drawing } from '../render/cannot_draw.ts';
+import { NoPicture } from './no_picture.tsx';
 import { takeTouch } from '../play/touch.ts';
 import { Chat } from './chat.tsx';
 import { KeySettings } from './key_settings.tsx';
@@ -173,20 +175,23 @@ export function Match({ client }: { client: MatchClient }) {
       () => focus.value === 'match',
     );
     let ticks = 0;
-    const player = new Player(canvas.current!, client, {
-      intent: () => (isTouch.value ? merged(keyboard.take(), takeTouch()) : keyboard.take()),
-      beforeTick: () => practice.value?.tick(),
-      afterTick() {
-        if (++ticks % 3 === 0) hud.value = readHud(client);
-      },
-    });
+    const player = drawing(
+      () =>
+        new Player(canvas.current!, client, {
+          intent: () => (isTouch.value ? merged(keyboard.take(), takeTouch()) : keyboard.take()),
+          beforeTick: () => practice.value?.tick(),
+          afterTick() {
+            if (++ticks % 3 === 0) hud.value = readHud(client);
+          },
+        }),
+    );
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && focus.value !== 'chat') focus.value = focus.value === 'menu' ? 'match' : 'menu';
     };
     addEventListener('keydown', onKey);
     return () => {
       removeEventListener('keydown', onKey);
-      player.dispose();
+      player?.dispose();
       keyboard.dispose();
       hud.value = null;
     };
@@ -197,7 +202,13 @@ export function Match({ client }: { client: MatchClient }) {
   return (
     <main class={isTouch.value ? 'match touch' : 'match'}>
       <canvas ref={canvas} class="stage" />
-      {!h && <p class="hint-bubble">正在走進房子…</p>}
+      {!h && !cannotDraw.value && <p class="hint-bubble">正在走進房子…</p>}
+      {cannotDraw.value && (
+        <section class="card menu">
+          <NoPicture />
+          <LeaveButton />
+        </section>
+      )}
       {trying.value && <p class="trying">試玩你調的數值</p>}
       <TurnHint />
       {(left.value !== null || h?.secondsLeft != null) && (

@@ -13,14 +13,18 @@ const soundOf = (action: string | undefined) => (action ? OF_ACTION[action.split
 
 /** People that come into sight are heard only if they have just begun with something, seconds. */
 const FRESH = 0.4;
-/** What somebody of the house makes itself heard with: at the beginning of what it does, and maybe over and over. */
-function voiceOf(before: WireBody | undefined, { kind, alive }: WireBody): SoundName | undefined {
-  const [now, last] = [alive?.action, before?.alive?.action];
-  const { sound, every } = motionOf(kind, now?.id.split('.').at(-1)) ?? {};
-  if (!now || !sound || !(sound in SOUNDS)) return;
-  const isNew = last?.id !== now.id || last.progress > now.progress;
-  const times = (seconds: number) => (every ? Math.floor(seconds / every) : 0);
-  if (isNew ? before || every || now.progress < FRESH : times(now.progress) > times(last.progress)) return sound as SoundName;
+/** What somebody of the house makes itself heard with while it does something, and after how many seconds again. */
+function voiceOf({ kind, alive }: WireBody): { sound: SoundName; every: number | undefined } | null {
+  const { sound, every } = motionOf(kind, alive?.action?.id.split('.').at(-1)) ?? {};
+  return sound && sound in SOUNDS ? { sound: sound as SoundName, every } : null;
+}
+/** Somebody who is heard over and over: since which tick, and how often so far. */
+interface Voice {
+  sound: SoundName;
+  every: number;
+  from: number;
+  times: number;
+  at: { x: number; y: number };
 }
 
 /** Finds out what can be heard from how things changed. Only what the player was told about makes a noise. */
@@ -29,9 +33,12 @@ export class Ears {
   private own: { action: string | undefined; hidden: boolean; hp: number } | null = null;
   private debris: number | null = null;
   private doors = new Map<string, { open: number; moving: boolean }>();
+  private readonly voices = new Map<number, Voice>();
+  private readonly hz: number;
   private readonly doorPlace: (id: string) => { x: number; y: number };
 
-  constructor(doorPlace: (id: string) => { x: number; y: number }) {
+  constructor(hz: number, doorPlace: (id: string) => { x: number; y: number }) {
+    this.hz = hz;
     this.doorPlace = doorPlace;
   }
 
@@ -40,16 +47,30 @@ export class Ears {
   }
 
   /** `before` is missing if it has only just come into sight. */
-  other(before: WireBody | undefined, now: WireBody) {
+  other(before: WireBody | undefined, now: WireBody, tick: number) {
     const who = characters[now.kind];
     if (!who) return before ? undefined : this.add('throw', now);
-    if ('person' in who) return this.add(voiceOf(before, now), now);
+    if ('person' in who) return this.person(before, now, tick);
     const action = now.alive?.action?.id;
-    if (now.struck !== undefined && (before?.struck === undefined || now.struck < before.struck)) this.add('hit', now);
+    if (now.struck !== undefined && now.struck !== before?.struck) this.add('hit', now);
     if (!before) return;
     if (now.alive && !before.alive) this.add('wake', now);
     if (!now.alive && before.alive) this.add('hide', now);
     if (action !== before.alive?.action?.id) this.add(soundOf(action), now);
+  }
+
+  private person(before: WireBody | undefined, now: WireBody, tick: number) {
+    const voice = voiceOf(now);
+    const action = now.alive?.action;
+    if (!voice || !action) return void this.voices.delete(now.id);
+    const { sound, every } = voice;
+    const seconds = (tick - action.from) / this.hz;
+    const last = before?.alive?.action;
+    const isNew = last?.id !== action.id || last.from !== action.from;
+    if (isNew && (before || every || seconds < FRESH)) this.add(sound, now);
+    if (!every) return void this.voices.delete(now.id);
+    const times = Math.floor(seconds / every);
+    this.voices.set(now.id, { sound, every, from: action.from, times: isNew ? times : (this.voices.get(now.id)?.times ?? times), at: { x: now.x, y: now.y } });
   }
 
   /** Own furniture as predicted, so that keys are heard at once. */
@@ -68,7 +89,14 @@ export class Ears {
     if (now.hp < before.hp) this.add('hurt', me);
   }
 
-  snapshot({ debris, movers }: Snapshot) {
+  snapshot({ tick, off, debris, movers }: Snapshot) {
+    for (const id of off) this.voices.delete(id);
+    // Nothing is told of somebody who goes on as before, so when it is time again is found out here.
+    for (const voice of this.voices.values()) {
+      const times = Math.floor((tick - voice.from) / this.hz / voice.every);
+      if (times > voice.times) this.add(voice.sound, voice.at);
+      voice.times = times;
+    }
     if (this.debris !== null && debris.length > this.debris) this.add('break', debris.at(-1)!);
     this.debris = debris.length;
     for (const [id, open] of movers) {

@@ -4,7 +4,7 @@ import { drawnHouse } from '../editor/drawn_house.ts';
 import { keepText, recallText } from '../kept.ts';
 import { allFurniture, extras, ON, OWN, practiceSettings, type SettingValue } from 'furnicrazy-core/content';
 import { speaker } from '../audio/speaker.ts';
-import type { LobbyPlayer, ServerMessage } from 'furnicrazy-core/protocol';
+import { Filler, type LobbyPlayer, type ServerMessage } from 'furnicrazy-core/protocol';
 import { Connection, type End, type State } from '../net/connection.ts';
 import { ownSeat } from '../net/seats.ts';
 import { loadBindings, rebind, saveBindings, usualBindings, type Action } from '../play/keys.ts';
@@ -58,6 +58,10 @@ export const screen = computed(() => {
 void readNewest();
 
 let link: Connection | null = null;
+/** Completes what the server says about the match that is being played. */
+let filler = new Filler();
+/** The furniture that was asked for on this page. The server knows it only from being told, and draws one for whoever is new. */
+let wanted: string | null = null;
 let lineId = 0;
 const say = (line: Omit<Line, 'id'>) => (lines.value = [...lines.value, { ...line, id: ++lineId }].slice(-60));
 const nameOf = (id: number) => (id === you.value ? '你' : (players.value.find((p) => p.id === id)?.name ?? practice.value?.names.get(id) ?? '有人'));
@@ -86,7 +90,8 @@ function receive(message: ServerMessage) {
     case 'start':
       queue.value = null;
       over.value = null;
-      left.value = players.value.length;
+      left.value = message.left;
+      filler = new Filler();
       focus.value = 'match';
       // Who was broken in the match before is no news any more.
       lines.value = lines.value.filter((l) => l.kind === 'chat');
@@ -94,7 +99,7 @@ function receive(message: ServerMessage) {
       speaker.play('begin');
       return;
     case 'snap':
-      return match.value?.receive(message);
+      return match.value?.receive(filler.fill(message));
     case 'out':
       left.value = message.left;
       say({
@@ -125,7 +130,13 @@ export function enter(name: string, code?: string, seat?: string) {
   lines.value = [];
   link = new Connection(name, code, seat, {
     message: receive,
-    state: (s) => (connection.value = s),
+    state(s) {
+      connection.value = s;
+      if (s === 'retrying') match.value?.cutOff();
+    },
+    seated(isNew) {
+      if (isNew && wanted) link?.send({ t: 'pick', kind: wanted });
+    },
     closed(why) {
       const address = location.hash;
       reset();
@@ -194,21 +205,26 @@ export function practise() {
   const local: Practice = new Practice(
     pick.value,
     (message) => {
-      if (message.t === 'start') client = new MatchClient(message, (input) => local.input(input));
-      else if (message.t === 'snap') client!.receive(message);
+      if (message.t === 'start') {
+        client = new MatchClient(message, (input) => local.input(input));
+        left.value = message.left;
+      } else if (message.t === 'snap') client!.receive(message);
       else receive(message);
     },
     practising.value,
     { house: house === OWN ? drawnHouse.value : null, numbers: numbers === OWN ? draft.value : published.value },
   );
-  left.value = local.players;
   focus.value = 'match';
   practice.value = local;
   match.value = client;
 }
 
 export const tell = {
-  pick: (kind: string) => (room.value ? link?.send({ t: 'pick', kind }) : void (pick.value = kind)),
+  pick(kind: string) {
+    wanted = kind;
+    if (room.value) link?.send({ t: 'pick', kind });
+    else pick.value = kind;
+  },
   ready: (on: boolean) => link?.send({ t: 'ready', on }),
   setting(id: string, value: SettingValue) {
     if (room.value) link?.send({ t: 'setting', id, value });

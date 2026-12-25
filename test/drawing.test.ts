@@ -43,6 +43,7 @@ describe('a client that is told', () => {
     mode: 'classic',
     seconds: null,
     numbers: {},
+    left: 2,
     hz: 30,
     ticksPerSnapshot: 2,
   };

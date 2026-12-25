@@ -17,6 +17,20 @@
   </head>
   <body>
     <div id="app"></div>
+    <!-- Only to be seen where the program does not even start, as in browsers that are too old for it. -->
+    <style>
+      #too-old {
+        color: #fff;
+        opacity: 0;
+        animation: show 0s 10s forwards;
+      }
+      @keyframes show {
+        to {
+          opacity: 1;
+        }
+      }
+    </style>
+    <p id="too-old">這個瀏覽器打不開遊戲。請更新瀏覽器，或換一台手機、電腦。</p>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

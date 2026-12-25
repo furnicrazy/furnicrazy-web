@@ -1,8 +1,9 @@
 import type { Intent, World } from 'furnicrazy-core';
-import type { ClientMessage, ServerMessage, Snapshot } from 'furnicrazy-core/protocol';
+import type { ClientMessage, ServerMessage, Snapshot, WireBody } from 'furnicrazy-core/protocol';
 import { describe, expect, it } from 'vitest';
 import { MatchClient } from '../src/play/match_client.ts';
-import { Practice } from '../src/play/practice.ts';
+import { Practice, type Told } from '../src/play/practice.ts';
+import { Ears } from '../src/play/noises.ts';
 import { ACTIONS, rebind, usualBindings } from '../src/play/keys.ts';
 
 type Input = Extract<ClientMessage, { t: 'in' }>;
@@ -11,7 +12,7 @@ const usualNumbers = { numbers: {} };
 
 /** A client whose messages take `ticks` ticks each way. */
 function delayed(ticks: number) {
-  const down: [at: number, message: ServerMessage][] = [];
+  const down: [at: number, message: Told][] = [];
   const up: [at: number, message: Input][] = [];
   let now = 0;
   const practice = new Practice('pouf', (m) => down.push([now + ticks, structuredClone(m)]), {}, usualNumbers);
@@ -81,6 +82,27 @@ describe('own furniture', () => {
     expect(paceAt(-1)).toBeGreaterThan(1);
   });
 
+  it('goes on counting its inputs in a match that is joined again, and is silent once the connection is lost', () => {
+    let start!: Extract<ServerMessage, { t: 'start' }>;
+    let snap!: Snapshot;
+    const practice = new Practice('pouf', (m) => void (m.t === 'start' ? (start = m) : m.t === 'snap' && (snap = m)), {}, usualNumbers);
+    practice.tick();
+    const sent: number[] = [];
+    const join = () => {
+      const client = new MatchClient(start, (input) => sent.push(input.seq));
+      client.receive(snap);
+      return client;
+    };
+    const first = join();
+    for (let i = 0; i < 5; i++) first.tick({ mx: 0, my: 0 });
+    first.cutOff();
+    for (let i = 0; i < 5; i++) first.tick({ mx: 1, my: 0 });
+    expect(sent).toHaveLength(5);
+    const second = join();
+    second.tick({ mx: 0, my: 0 });
+    expect(sent.at(-1)).toBe(sent[4]! + 1);
+  });
+
   it('is drawn without leaps', () => {
     const { client, run } = delayed(4);
     let last: { x: number; y: number } | null = null;
@@ -97,6 +119,22 @@ describe('own furniture', () => {
   });
 });
 
+describe('what can be heard', () => {
+  it('goes on for as long as somebody goes on, although nothing more is told', () => {
+    const ears = new Ears(30, () => ({ x: 0, y: 0 }));
+    const crying: WireBody = { id: 7, kind: 'baby', x: 1, y: 2, z: 0, facing: 0, alive: { since: 0, moving: false, action: { id: 'baby.cry', phase: 0, from: 100 } } };
+    const told = (tick: number, off: number[] = []) => ears.snapshot({ t: 'snap', tick, ack: 0, spare: 0, me: null, back: null, broke: 0, on: [], off, debris: [], movers: [] });
+    ears.other({ ...crying, alive: undefined }, crying, 100);
+    for (let tick = 100; tick < 400; tick += 2) told(tick);
+    const heard = ears.take();
+    expect(heard.length).toBeGreaterThan(4);
+    expect(heard.length).toBeLessThan(12);
+    told(400, [7]);
+    for (let tick = 400; tick < 700; tick += 2) told(tick);
+    expect(ears.take()).toEqual([]);
+  });
+}); // prettier-ignore
+
 describe('keys', () => {
   it('change places, so that every action keeps one', () => {
     const changed = rebind(usualBindings(), 'attack', 'KeyX');
@@ -109,7 +147,7 @@ describe('keys', () => {
 describe('practice', () => {
   /** Puts `target` right in front of the player, who attacks it once. */
   const hit = (isPlayer: boolean) => {
-    const told: ServerMessage[] = [];
+    const told: Told[] = [];
     const practice = new Practice('fridge', (m) => told.push(m), {}, usualNumbers);
     const { world, me } = practice as unknown as { world: World; me: number };
     const own = world.bodies.find((b) => b.id === me)!;

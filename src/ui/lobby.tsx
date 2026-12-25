@@ -11,10 +11,16 @@ import { isHost, isTouch, leave, pick, players, queue, room, settings, tell, you
 
 function Invitation() {
   const [copied, setCopied] = useState(false);
+  const [refused, setRefused] = useState(false);
   // LINE opens links in a browser of its own unless told otherwise.
   const link = `${location.origin}${location.pathname}?openExternalBrowser=1#/r/${room.value}`;
   const copy = async () => {
-    await navigator.clipboard.writeText(link);
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      // Not allowed, or not there at all: then the link is shown to be copied by hand.
+      return setRefused(true);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -28,6 +34,12 @@ function Invitation() {
       <button type="button" class="quiet" onClick={leave}>
         離開
       </button>
+      {refused && (
+        <label class="by-hand">
+          瀏覽器不讓網頁複製，請自己選取：
+          <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+      )}
     </header>
   );
 }
@@ -96,6 +108,7 @@ function AllSlots() {
 
 export function Lobby() {
   const here = players.value.filter((p) => p.here);
+  const away = players.value.filter((p) => !p.here);
   const me = players.value.find((p) => p.id === you.value);
   const waitingFor = here.filter((p) => !p.ready && !p.host);
   const enough = here.length >= classic.players[0];
@@ -104,7 +117,9 @@ export function Lobby() {
     ? '至少要兩個才能開始。把連結傳給朋友，或點空位放電腦。'
     : waitingFor.length > 0
       ? `還在等 ${waitingFor.map((p) => p.name).join('、')}`
-      : '大家都好了。';
+      : away.length > 0
+        ? `在線上的人都好了。${away.map((p) => p.name).join('、')}離線中，剛斷線的可以一起開始。`
+        : '大家都好了。';
   return (
     <main class="lobby">
       <Invitation />

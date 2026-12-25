@@ -40,9 +40,11 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
     if (inMatch) focus.value = 'match';
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    // Both keys also belong to the choice of a character; some browsers only show that through the old key code.
+    if (e.isComposing || e.keyCode === 229 || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    // With this very press the keys go back to the match, which would take it for one of its own.
+    e.stopPropagation();
     if (e.key === 'Escape') return back();
-    // Enter also ends the choice of a character; some browsers only show that through the old key code.
-    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     if (text.trim()) tell.chat(text);
     back();

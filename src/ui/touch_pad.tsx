@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Slot } from 'furnicrazy-core';
 import { letGo, pushStick, STICK_REACH, touch } from '../play/touch.ts';
 
 interface Origin {
-  id: number;
   x: number;
   y: number;
 }
@@ -12,20 +11,26 @@ interface Origin {
 function Stick() {
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
-  const end = () => {
+  /** The finger that steers. Others come and go without a say, and whatever they hold stays held. */
+  const finger = useRef<number | null>(null);
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== finger.current) return;
+    finger.current = null;
     setOrigin(null);
-    letGo();
+    pushStick(0, 0);
   };
   return (
     <div
       class="stick-area"
       onPointerDown={(e) => {
+        if (finger.current !== null) return;
+        finger.current = e.pointerId;
         e.currentTarget.setPointerCapture(e.pointerId);
-        setOrigin({ id: e.pointerId, x: e.clientX, y: e.clientY });
+        setOrigin({ x: e.clientX, y: e.clientY });
         setKnob({ x: 0, y: 0 });
       }}
       onPointerMove={(e) => {
-        if (e.pointerId !== origin?.id) return;
+        if (!origin || e.pointerId !== finger.current) return;
         const dx = e.clientX - origin.x;
         const dy = e.clientY - origin.y;
         pushStick(dx, dy);
@@ -34,6 +39,7 @@ function Stick() {
       }}
       onPointerUp={end}
       onPointerCancel={end}
+      onLostPointerCapture={end}
     >
       {origin && (
         <span class="stick" style={{ left: `${origin.x}px`, top: `${origin.y}px` }}>

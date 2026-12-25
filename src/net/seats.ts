@@ -13,10 +13,14 @@ function kept(): Seat[] {
   return Array.isArray(list) ? list.filter((s): s is Seat => typeof s?.room === 'string' && typeof s?.seat === 'string') : [];
 }
 
+/** Seats that this page holds itself, so that it gets back to them after it has given up on a connection. */
+const mine = new Set<string>();
 /** Holds a seat for as long as the page is open. False if another tab has it. */
 function hold(seat: string): Promise<boolean> {
+  if (mine.has(seat)) return Promise.resolve(true);
   return new Promise((done) => {
     void navigator.locks.request(`furnicrazy.seat.${seat}`, { ifAvailable: true }, (lock) => {
+      if (lock) mine.add(seat);
       done(lock !== null);
       return lock ? new Promise(() => {}) : undefined;
     });

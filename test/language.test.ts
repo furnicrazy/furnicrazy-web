@@ -1,27 +1,48 @@
+import html from '../index.html?raw';
 import { describe, expect, it } from 'vitest';
 import { problemsWith } from 'furnicrazy-core/content';
 import { houseProblem } from '../src/editor/problems.ts';
 import { en } from '../src/words/en.tsx';
 import { inSameLanguage, languageFrom } from '../src/words/language.ts';
 
+/** What an address asks for, and what it gets. */
+const ADDRESSES = [
+  ['', 'zh-TW'],
+  ['?lang=', 'zh-TW'],
+  ['?lang=zh-tw', 'zh-TW'],
+  ['?lang=ZH', 'zh-TW'],
+  ['?lang=zh-CN', 'zh-TW'],
+  ['?lang=zh-Hans-CN', 'zh-TW'],
+  ['?lang=zh_TW', 'zh-TW'],
+  ['?lang=fr', 'zh-TW'],
+  ['?lang=english', 'zh-TW'],
+  ['?lang=%3Cx%3E', 'zh-TW'],
+  ['?lang=en', 'en'],
+  ['?lang=EN-us', 'en'],
+  ['?lang=en-GB', 'en'],
+  ['?lang=en_US', 'en'],
+  ['?openExternalBrowser=1&lang=en', 'en'],
+] as const;
+
 describe('the language of a page', () => {
-  it.each([
-    ['', 'zh-TW'],
-    ['?lang=', 'zh-TW'],
-    ['?lang=zh-tw', 'zh-TW'],
-    ['?lang=ZH', 'zh-TW'],
-    ['?lang=zh-CN', 'zh-TW'],
-    ['?lang=zh-Hans-CN', 'zh-TW'],
-    ['?lang=zh_TW', 'zh-TW'],
-    ['?lang=fr', 'zh-TW'],
-    ['?lang=english', 'zh-TW'],
-    ['?lang=%3Cx%3E', 'zh-TW'],
-    ['?lang=en', 'en'],
-    ['?lang=EN-us', 'en'],
-    ['?lang=en-GB', 'en'],
-    ['?lang=en_US', 'en'],
-    ['?openExternalBrowser=1&lang=en', 'en'],
-  ])('of "%s" is %s', (search, language) => expect(languageFrom(search)).toBe(language));
+  it.each(ADDRESSES)('of "%s" is %s', (search, language) => expect(languageFrom(search)).toBe(language));
+
+  it.each(ADDRESSES)('is known for "%s" before the program starts: %s', (search, language) => {
+    const [, script] = /<script>([^]*?)<\/script>/.exec(html)!;
+    const link = { href: '' };
+    const metas: Record<string, { content: string }> = {};
+    const page = {
+      documentElement: { lang: '' },
+      title: '',
+      createElement: () => link,
+      head: { appendChild() {} },
+      querySelector: (which: string) => (metas[which] ??= { content: '' }),
+    };
+    new Function('document', 'location', script!)(page, { search });
+    const isEnglish = language === 'en';
+    expect(link.href).toBe(isEnglish ? './manifest.en.webmanifest' : './manifest.webmanifest');
+    expect([page.title, metas['meta[name="description"]']?.content]).toEqual(isEnglish ? [en.game, en.description] : ['', undefined]);
+  });
 
   it('goes along to the other pages', () => {
     expect(inSameLanguage('editor.html', 'zh-TW')).toBe('editor.html');

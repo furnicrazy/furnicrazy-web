@@ -14,8 +14,29 @@
     <meta property="og:image:height" content="630" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon-180.png" />
-    <link rel="manifest" href="./manifest.webmanifest" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <!--
+      Safari keeps to the first manifest that it finds, whatever becomes of the link later. So there is none until the
+      language is known, which cannot wait for the program. The rule is the same as in src/words/language.ts.
+    -->
+    <script>
+      (function () {
+        var asked = (/[?&]lang=([^&]*)/.exec(location.search) || [])[1] || '';
+        var isEnglish = /^en([-_][a-z0-9]+)*$/i.test(asked);
+        var manifest = document.createElement('link');
+        manifest.rel = 'manifest';
+        manifest.href = isEnglish ? './manifest.en.webmanifest' : './manifest.webmanifest';
+        document.head.appendChild(manifest);
+        if (!isEnglish) return;
+        var title = 'Furnicrazy';
+        var about = 'You are a piece of furniture. Blend in with the fakes and don’t get spotted. Up to 8 players, just open the link and play.';
+        document.documentElement.lang = 'en';
+        document.title = title;
+        document.querySelector('meta[property="og:title"]').content = title;
+        document.querySelector('meta[property="og:description"]').content = about;
+        document.querySelector('meta[name="description"]').content = about;
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

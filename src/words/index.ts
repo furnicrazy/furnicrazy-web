@@ -12,12 +12,8 @@ export const words = ALL[language];
 /** What somebody is called. Computers have only a number. */
 export const nameOfPlayer = ({ name, computer }: { name: string; computer: boolean }) => (computer ? words.computer(name) : name);
 
-/** Makes the document itself fit the language. The files are in Chinese. */
+/** Makes the document itself fit the language. What Safari reads before the program starts is in `index.html`. */
 export function translateDocument(title: string) {
   document.documentElement.lang = language;
   document.title = title;
-  if (language === 'zh-TW') return;
-  document.querySelector('meta[name="description"]')?.setAttribute('content', words.description);
-  // From the home screen it opens with the address in there.
-  document.querySelector('link[rel="manifest"]')?.setAttribute('href', `./manifest.${language}.webmanifest`);
 }

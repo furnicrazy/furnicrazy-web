@@ -3,11 +3,13 @@ import { render } from 'preact';
 import { App } from './ui/app.tsx';
 import { returnToSeat, tryIfAsked } from './ui/store.ts';
 import './ui/style.css';
+import { keepFromZooming } from './ui/zoom.ts';
 
 // A link to another room only changes the end of the address, and browsers stay on the page for that. The page itself never
 // causes this event.
 addEventListener('hashchange', () => location.reload());
 
+keepFromZooming();
 tryIfAsked();
 void returnToSeat();
 render(<App />, document.getElementById('app')!);

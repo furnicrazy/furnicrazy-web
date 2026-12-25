@@ -14,6 +14,7 @@ import { KeySettings } from './key_settings.tsx';
 import { bindings, focus, isTouch, leave, left, practice, practise, trying } from './store.ts';
 import { TouchPad } from './touch_pad.tsx';
 import { Volume } from './volume.tsx';
+import { takeTouches } from './zoom.ts';
 
 interface Hud {
   alive: boolean;
@@ -202,7 +203,7 @@ export function Match({ client }: { client: MatchClient }) {
   const b = bindings.value;
   const ring = h?.progress ?? h?.pulling ?? null;
   return (
-    <main class={isTouch.value ? 'match touch' : 'match'}>
+    <main class={isTouch.value ? 'match touch' : 'match'} onTouchStart={takeTouches}>
       <canvas ref={canvas} class="stage" />
       {!h && !cannotDraw.value && <p class="hint-bubble">正在走進房子…</p>}
       {cannotDraw.value && (

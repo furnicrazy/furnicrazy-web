@@ -10,7 +10,7 @@ import { drawing } from '../render/cannot_draw.ts';
 import { HowTo } from './how_to.tsx';
 import { NoPicture } from './no_picture.tsx';
 import { SettingsForm } from './settings_form.tsx';
-import { codeInAddress, connection, enter, farewell, pick, practising, practise, returning } from './store.ts';
+import { codeInAddress, connection, enter, farewell, noPractice, pick, practising, practise, returning } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
 
 const REASONS: Record<End, string> = {
@@ -71,6 +71,7 @@ export function Entry() {
         <NoPicture />
         <p class="lead">你是一件傢俱。混在假的裡面，別被認出來。</p>
         {farewell.value && <p class="problem">{REASONS[farewell.value]}</p>}
+        {noPractice.value && <p class="problem">{noPractice.value}</p>}
         {waiting ? (
           <p class="waking" role="status">
             {returning.value ? '正在回到房間裡你的位置…' : '正在叫醒伺服器，可能要等一到兩分鐘。'}

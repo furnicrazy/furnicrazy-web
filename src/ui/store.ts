@@ -24,6 +24,8 @@ export interface Line {
 
 export const connection = signal<State | null>(null);
 export const farewell = signal<End | null>(null);
+/** Why practice did not begin. */
+export const noPractice = signal<string | null>(null);
 export const room = signal<string | null>(null);
 export const you = signal(0);
 export const phase = signal<'lobby' | 'match' | 'results'>('lobby');
@@ -127,6 +129,7 @@ const GONE: End[] = ['unknown_room', 'restarting'];
 export function enter(name: string, code?: string, seat?: string) {
   keepText('furnicrazy.name', name);
   farewell.value = null;
+  noPractice.value = null;
   lines.value = [];
   link = new Connection(name, code, seat, {
     message: receive,
@@ -201,19 +204,31 @@ export function practise() {
   you.value = 0;
   const { house, numbers } = practising.value;
   over.value = null;
+  noPractice.value = null;
   let client: MatchClient | null = null;
-  const local: Practice = new Practice(
-    pick.value,
-    (message) => {
-      if (message.t === 'start') {
-        client = new MatchClient(message, (input) => local.input(input));
-        left.value = message.left;
-      } else if (message.t === 'snap') client!.receive(message);
-      else receive(message);
-    },
-    practising.value,
-    { house: house === OWN ? drawnHouse.value : null, numbers: numbers === OWN ? draft.value : published.value },
-  );
+  const begin = (): Practice =>
+    new Practice(
+      pick.value,
+      (message) => {
+        if (message.t === 'start') {
+          client = new MatchClient(message, (input) => local.input(input));
+          left.value = message.left;
+        } else if (message.t === 'snap') client!.receive(message);
+        else receive(message);
+      },
+      practising.value,
+      { house: house === OWN ? drawnHouse.value : null, numbers: numbers === OWN ? draft.value : published.value },
+    );
+  let local: Practice;
+  try {
+    local = begin();
+  } catch (error) {
+    // A house that somebody has drawn, or changed in another tab since it was chosen.
+    console.error(error);
+    reset();
+    noPractice.value = house === OWN ? '你畫的房子現在不能用來練習，多半是擺不下傢俱。請到「畫自己的房子」看哪裡要改。' : '練習沒有開始成功，請再試一次。';
+    return;
+  }
   focus.value = 'match';
   practice.value = local;
   match.value = client;

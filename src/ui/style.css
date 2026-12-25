@@ -282,7 +282,8 @@ kbd {
 }
 /* A place looks the same whether it can be pressed or not. */
 .slots li:not(:has(button)),
-.slots button {
+.slots .person,
+.slots button:not(.remove) {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -301,6 +302,12 @@ kbd {
 }
 .slots em {
   flex: none;
+  font-size: 0.9rem;
+}
+.slots .remove {
+  flex: none;
+  min-height: 30px;
+  padding: 2px 10px;
   font-size: 0.9rem;
 }
 .slots .free:not(:has(button)),

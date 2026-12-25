@@ -36,7 +36,9 @@ async function wake(): Promise<End | null> {
   const until = performance.now() + WAKING_SECONDS * 1000;
   while (performance.now() < until) {
     try {
-      const response = await fetch(new URL('/health', server), { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+      const response = await fetch(new URL('/version', server), { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+      // A server from before this could be asked.
+      if (response.status === 404) return 'updating';
       if (response.ok) {
         const { core } = (await response.json()) as { core?: string };
         return core && isOlder(core, CORE_VERSION) ? 'updating' : null;

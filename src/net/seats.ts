@@ -45,8 +45,9 @@ export async function ownSeat(room: string): Promise<string | undefined> {
 
 export function keepSeat(room: string, seat: string) {
   const list = kept();
-  if (list.some((s) => s.seat === seat)) return;
+  if (list.some((s) => s.seat === seat && s.room === room)) return;
   // Without storage a reload simply joins as somebody new.
-  keep(STORE, [{ room, seat }, ...list].slice(0, MOST_KEPT));
+  // The room of a seat can get another code.
+  keep(STORE, [{ room, seat }, ...list.filter((s) => s.seat !== seat)].slice(0, MOST_KEPT));
   if (navigator.locks) void hold(seat);
 }

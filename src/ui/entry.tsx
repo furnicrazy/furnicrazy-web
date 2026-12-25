@@ -16,6 +16,7 @@ import { FurniturePicker } from './picker.tsx';
 const REASONS: Record<End, string> = {
   full: '這個房間已經滿了。',
   unknown_room: '找不到這個房間，可能已經關了。檢查代碼，或開一個新的。',
+  removed: '房主請你離開了這個房間。',
   started: '這個房間正在對戰，等這場結束再加入。',
   replaced: '你在另一個分頁打開了同一個位置，這裡已經斷開。',
   restarting: '伺服器剛剛更新，請重新開房間。',

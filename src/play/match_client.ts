@@ -42,6 +42,8 @@ const MOST_PENDING = 45;
 /** A correction of more than this many metres is shown at once instead of smoothly. */
 const JUMP = 1.2;
 const FREE_CAMERA_SPEED = 7;
+/** So far from the edge of a floor, metres, there is more to see than what lies beyond it. */
+const FROM_EDGE = 1.5;
 /** Whoever cannot be hurt yet goes dark and bright again so many times a second: easy to see, and slow enough for sensitive eyes. */
 const BLINKS = 2.5;
 /** How much faster the own clock runs while inputs reach the server too late. */
@@ -63,6 +65,20 @@ interface Track {
   lostAt: number | null;
   stride: number;
   last: { x: number; y: number } | null;
+}
+
+/** Where whoever looks on begins: over the floor nearest to the middle, as some houses lie around a court. */
+function lookOut({ size, storeys, surfaces }: Scene) {
+  const [mx, my] = [size[0] / 2, size[1] / 2];
+  const places = surfaces
+    .filter((s) => s.top === storeys[0] && !s.id.endsWith('.top'))
+    .map(({ area: [x0, y0, x1, y1] }) => {
+      const within = (v: number, low: number, high: number) =>
+        Math.min(Math.max(v, low + Math.min(FROM_EDGE, (high - low) / 2)), high - Math.min(FROM_EDGE, (high - low) / 2));
+      return { x: within(mx, x0, x1), y: within(my, y0, y1), z: storeys[0]! };
+    })
+    .toSorted((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my));
+  return places[0] ?? { x: mx, y: my, z: 0 };
 }
 
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -104,7 +120,7 @@ export class MatchClient {
     this.scene = compileScene(sceneSchema.parse(start.scene), objectRules);
     this.world = createWorld(this.scene, 0);
     this.world.hz = start.hz;
-    this.roaming = { x: this.scene.size[0] / 2, y: this.scene.size[1] / 2, z: 0 };
+    this.roaming = lookOut(this.scene);
     this.ears = new Ears(start.hz, (id) => {
       const mover = this.world.movers.find((m) => m.id === id);
       return { x: mover?.homeX ?? 0, y: mover?.homeY ?? 0 };

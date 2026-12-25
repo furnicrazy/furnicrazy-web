@@ -125,7 +125,7 @@ function receive(message: ServerMessage) {
 }
 
 /** After these there is no such room any more. */
-const GONE: End[] = ['unknown_room', 'restarting'];
+const GONE: End[] = ['unknown_room', 'removed', 'restarting'];
 export function enter(name: string, code?: string, seat?: string) {
   keepText('furnicrazy.name', name);
   farewell.value = null;
@@ -251,6 +251,7 @@ export const tell = {
     if (issues.includes('signed out')) passRefused();
     return issues;
   },
+  remove: (player: number) => link?.send({ t: 'remove', player }),
   slot: (at: number, computer: boolean) => link?.send({ t: 'slot', at, computer }),
   start: () => link?.send({ t: 'start' }),
   stay: () => link?.send({ t: 'stay' }),

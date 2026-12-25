@@ -59,18 +59,29 @@ function Turn() {
   );
 }
 
+/** Asks somebody to leave, after a second press. */
+function Remove({ id, name }: { id: number; name: string }) {
+  const [sure, setSure] = useState(false);
+  return (
+    <button type="button" class="remove" onClick={() => (sure ? tell.remove(id) : setSure(true))} onBlur={() => setSure(false)} aria-label={`請${name}離開`}>
+      {sure ? '確定？' : '請離開'}
+    </button>
+  );
+}
+
 const SLOTS = Array.from({ length: classic.players[1] }, (_, at) => at);
 /** One of the eight places: somebody, a computer, or nobody. The host puts computers in and takes them out by pressing it. */
 function Slot({ at }: { at: number }) {
   const p = players.value.find((x) => x.slot === at);
   if (p && !p.computer) {
     return (
-      <li class={p.ready || p.host ? 'ready' : ''}>
+      <li class={p.ready || p.host ? 'person ready' : 'person'}>
         <span>{p.name}</span>
         <em>
           {p.id === you.value && '你・'}
           {state(p)}
         </em>
+        {isHost.value && p.id !== you.value && <Remove key={p.id} id={p.id} name={p.name} />}
       </li>
     );
   }

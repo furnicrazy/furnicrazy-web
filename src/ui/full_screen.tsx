@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
+import { words } from '../words/index.ts';
 import { isTouch } from './store.ts';
 
+const w = words.fullScreen;
 const isInstalled = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 /**
  * Only iPhones and iPads know this property. No page gets rid of the browser's bars there: iPhones have no full screen for
@@ -20,14 +22,14 @@ export function FullScreen() {
   if (needsHomeScreen()) {
     return (
       <details class="how-to">
-        <summary>全螢幕玩</summary>
-        <p>iPhone 和 iPad 的瀏覽器不讓網頁自己變成全螢幕，加入主畫面就可以：</p>
+        <summary>{w.title}</summary>
+        <p>{w.why}</p>
         <ol>
-          <li>用 Safari 打開這一頁，按「分享」（方框加向上的箭頭）。</li>
-          <li>往下找到「加入主畫面」，按「加入」。</li>
-          <li>以後從主畫面的「傢俱瘋」打開，就沒有網址列。</li>
+          {w.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
         </ol>
-        <p>第一次打開要重新填名字。朋友傳來的連結會用瀏覽器打開，想用全螢幕玩，就在「房間代碼」填他的代碼。</p>
+        <p>{w.note}</p>
       </details>
     );
   }
@@ -35,7 +37,7 @@ export function FullScreen() {
   const change = () => (isFull ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' }));
   return (
     <button type="button" onClick={() => void change().catch(() => {})}>
-      {isFull ? '離開全螢幕' : '全螢幕'}
+      {isFull ? w.leave : w.enter}
     </button>
   );
 }

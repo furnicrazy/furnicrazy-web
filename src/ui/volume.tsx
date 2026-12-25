@@ -1,11 +1,12 @@
 import { useState } from 'preact/hooks';
 import { speaker } from '../audio/speaker.ts';
+import { words } from '../words/index.ts';
 
 export function Volume() {
   const [volume, setVolume] = useState(speaker.volume);
   return (
     <label class="setting">
-      音量
+      {words.volume}
       <input
         type="range"
         min={0}

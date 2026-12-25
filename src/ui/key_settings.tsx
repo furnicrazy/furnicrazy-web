@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { ACTIONS, keyName, type Action } from '../play/keys.ts';
+import { words } from '../words/index.ts';
 import { bindings, bindKey, resetKeys } from './store.ts';
 
 export function KeySettings() {
@@ -17,7 +18,7 @@ export function KeySettings() {
   }, [waiting]);
   return (
     <div class="keys">
-      {ACTIONS.map(({ id, name }) => (
+      {ACTIONS.map(({ id }) => (
         <button
           type="button"
           key={id}
@@ -27,12 +28,12 @@ export function KeySettings() {
             setWaiting(waiting === id ? null : id);
           }}
         >
-          <span>{name}</span>
-          <kbd>{waiting === id ? '按一個鍵…' : keyName(bindings.value[id])}</kbd>
+          <span>{words.keys.actions[id]}</span>
+          <kbd>{waiting === id ? words.keys.press : keyName(bindings.value[id])}</kbd>
         </button>
       ))}
       <button type="button" class="quiet" onClick={resetKeys}>
-        全部改回預設
+        {words.keys.reset}
       </button>
     </div>
   );

@@ -3,8 +3,10 @@ import { ANY, houses, OWN, practiceHouse, type HouseFile, type SettingValue } fr
 import { useMemo } from 'preact/hooks';
 import { drawnHouse } from '../editor/drawn_house.ts';
 import { floorColour, footprintOf, thingColour } from '../editor/house_file.ts';
+import { local, words } from '../words/index.ts';
 import { room, tell } from './store.ts';
 
+const w = words.houses;
 /** Between the storeys of a house, centimetres. */
 const APART = 120;
 
@@ -59,28 +61,34 @@ function Miniature({ house }: { house: SceneFile }) {
 
 const areaOf = (house: SceneFile) => Math.round(house.surfaces.reduce((sum, { area: [, , w, d] }) => sum + w * d, 0) / 10_000);
 
+/** In Chinese a house is called what its scene is. */
+export const nameOf = ({ scene, en }: Pick<HouseFile, 'scene' | 'en'>) => local({ name: scene.name, en }).name;
+
 /** Whose drawings the houses follow. */
 const Sources = () => (
   <details class="sources">
-    <summary>房間格局的出處</summary>
-    <p>下面這些房子照公開的平面圖改成。通道和房間放寬了，也有增減。</p>
+    <summary>{w.sources}</summary>
+    <p>{w.sourcesAbout}</p>
     <ul>
-      {houses.map(({ scene, source }) =>
+      {houses.map(({ scene, source, ...house }) =>
         source ? (
           <li key={scene.id}>
-            <b>{scene.name}</b>：
+            <b>{nameOf({ scene, ...house })}</b>
+            {w.colon}
             <a href={source.page} target="_blank" rel="noreferrer">
-              {source.building}
+              {local(source).building}
             </a>
-            。{source.credit}。
+            {w.stop}
+            {local(source).credit}
+            {w.stop}
             {source.licence.page ? (
               <a href={source.licence.page} target="_blank" rel="noreferrer">
-                {source.licence.name}
+                {local(source.licence).name}
               </a>
             ) : (
-              source.licence.name
+              local(source.licence).name
             )}
-            。
+            {w.stop.trimEnd()}
           </li>
         ) : null,
       )}
@@ -95,13 +103,19 @@ interface Card {
   scene: SceneFile | null;
   facts: string;
 }
-const cardOf = ({ scene, about, suits: [least, most] }: HouseFile): Card => ({
-  value: scene.id,
-  name: scene.name,
-  about,
-  scene,
-  facts: [`適合 ${least}～${most} 人`, `${areaOf(scene)} 平方公尺`, ...(scene.storeys.length > 1 ? [`${scene.storeys.length} 層樓`] : [])].join('・'),
-});
+const cardOf = (house: HouseFile): Card => {
+  const {
+    scene,
+    suits: [least, most],
+  } = house;
+  return {
+    value: scene.id,
+    name: nameOf(house),
+    about: local(house).about,
+    scene,
+    facts: [w.suits(least, most), w.area(areaOf(scene)), ...(scene.storeys.length > 1 ? [w.storeys(scene.storeys.length)] : [])].join(words.between),
+  };
+};
 
 /** Every house with its plan, so that one knows what one chooses. `own` is the name of a house that somebody has made. */
 export function HousePicker({ value, locked, own }: { value: SettingValue | undefined; locked: boolean; own: string | null }) {
@@ -111,14 +125,14 @@ export function HousePicker({ value, locked, own }: { value: SettingValue | unde
     return room.value ? list : [cardOf(practiceHouse), ...list];
   }, [room.value]);
   const all: Card[] = [
-    { value: ANY, name: '隨機', about: '每一場換一間。', scene: null, facts: `從 ${houses.length} 間裡照人數挑` },
+    { value: ANY, name: w.random, about: w.randomAbout, scene: null, facts: w.randomFacts(houses.length) },
     ...cards,
-    ...(own ? [{ value: OWN, name: own, about: '自己畫的房子。', scene: room.value ? null : drawnHouse.value, facts: '自己畫的' }] : []),
+    ...(own ? [{ value: OWN, name: own, about: w.ownAbout, scene: room.value ? null : drawnHouse.value, facts: w.ownFacts }] : []),
   ];
   const chosen = all.find((c) => c.value === value);
   return (
     <fieldset class="choice houses" disabled={locked}>
-      <legend>房子</legend>
+      <legend>{w.title}</legend>
       <div class="cards">
         {all.map((c) => (
           <button type="button" key={c.value} aria-pressed={c.value === value} onClick={() => tell.setting('house', c.value)}>

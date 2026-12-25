@@ -1,4 +1,5 @@
 import { useRef } from 'preact/hooks';
+import { language, words } from '../words/index.ts';
 import type { SceneFile } from 'furnicrazy-core';
 import { find, floorColour, footprintOf, objectName, snap, SNAP, thingColour, type List, type Selected } from './house_file.ts';
 
@@ -36,6 +37,10 @@ function wallPieces(wall: SceneFile['walls'][number]) {
 function leaveField() {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
+
+/** English names are long: on something narrow they run along it. */
+const LETTER = 9;
+const isTooWide = (name: string, width: number, depth: number) => language === 'en' && depth > width && name.length * LETTER > width;
 
 /** The house from above, to drag things about in. */
 export function Plan({ file, storey, selected, select, move, reshape }: Props) {
@@ -130,7 +135,7 @@ export function Plan({ file, storey, selected, select, move, reshape }: Props) {
           <g key={o.id} class={is('objects', o.id) ? 'object chosen' : 'object'} onPointerDown={grab({ list: 'objects', id: o.id })}>
             <rect x={x} y={y} width={w} height={d} fill={thingColour(o.object)} />
             {Math.min(w, d) > 20 && (
-              <text x={x + w / 2} y={y + d / 2}>
+              <text x={x + w / 2} y={y + d / 2} transform={isTooWide(objectName(o.object), w, d) ? `rotate(-90 ${x + w / 2} ${y + d / 2})` : undefined}>
                 {objectName(o.object)}
               </text>
             )}
@@ -150,7 +155,7 @@ export function Plan({ file, storey, selected, select, move, reshape }: Props) {
           <g key={z.id} class={is('zones', z.id) ? 'zone chosen' : 'zone'}>
             <rect x={z.area[0]} y={z.area[1]} width={z.area[2]} height={z.area[3]} />
             <text x={z.area[0] + 6} y={z.area[1] + 20} onPointerDown={grab({ list: 'zones', id: z.id })}>
-              擺放區
+              {words.editor.lists.zones}
             </text>
           </g>
         ))}

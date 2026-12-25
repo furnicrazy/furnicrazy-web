@@ -167,6 +167,6 @@ describe('practice', () => {
   it('says so when what was hit is a decoy', () => {
     const { told, isStanding } = hit(false);
     expect(isStanding).toBe(true);
-    expect(told.filter((m) => m.t === 'chat')).toHaveLength(1);
+    expect(told.filter((m) => m.t === 'decoy')).toHaveLength(1);
   });
 });

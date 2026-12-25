@@ -27,13 +27,15 @@ import {
 } from 'furnicrazy-core/content';
 import type { ClientMessage, ServerMessage, SlimSnapshot, Snapshot, WireBody } from 'furnicrazy-core/protocol';
 
+import { words } from '../words/index.ts';
+
 const AFTERMATH_SECONDS = 2;
 const QUIET_SECONDS = 5;
 
 type Input = Extract<ClientMessage, { t: 'in' }>;
 
-/** What a match in this page says: the same as the server, but snapshots in full, as nothing has to be sent. */
-export type Told = Exclude<ServerMessage, SlimSnapshot> | Snapshot;
+/** What a match in this page says: the same as the server, but snapshots in full, as nothing has to be sent. `decoy`: the player has just hit one. */
+export type Told = Exclude<ServerMessage, SlimSnapshot> | Snapshot | { t: 'decoy' };
 
 /** What is played with instead of what comes with the game. */
 export interface Own {
@@ -54,6 +56,7 @@ export class Practice {
   private inputs: Input[] = [];
   private ack = 0;
   private known = new Set<number>();
+  /** The numbers of the computers. */
   readonly names: ReadonlyMap<number, string>;
   private sinceEnd = 0;
   private quietUntil = 0;
@@ -76,7 +79,7 @@ export class Practice {
     // play it out among themselves. Where nobody plays, they only walk about.
     const temper = { boldness: kind ? BOLDNESS : 0, spares: (id: number) => id !== this.me && this.isIn };
     this.others = seats.filter((id) => id !== this.me).map((id, i) => [id, new Computer(seed + i, temper)]);
-    this.names = new Map(this.others.map(([id], i) => [id, `電腦 ${i + 1}`]));
+    this.names = new Map(this.others.map(([id], i) => [id, String(i + 1)]));
     hear({ t: 'start', scene: file, mode: mode.id, seconds: mode.seconds, numbers, hz: world.hz, ticksPerSnapshot: 1, left: this.players });
   }
 
@@ -118,7 +121,7 @@ export class Practice {
     const isFake = world.bodies.some((b) => !b.actor && !b.npc && b.hitTick === world.tick && b.id in hits);
     if (!isFake || world.tick < this.quietUntil) return;
     this.quietUntil = world.tick + QUIET_SECONDS * world.hz;
-    this.hear({ t: 'chat', from: '', text: '這件是假的，打不壞，只會被推開。會長眼睛的才是對手。', dead: false });
+    this.hear({ t: 'decoy' });
   }
 
   /** The last hit is shown for a moment before the results are. */
@@ -127,7 +130,8 @@ export class Practice {
     const places = standings(this.world, this.rules).map(({ body, ...how }) => ({
       ...how,
       player: body === this.me ? 0 : body,
-      name: this.names.get(body) ?? '你',
+      computer: body !== this.me,
+      name: this.names.get(body) ?? words.you,
     }));
     this.hear({ t: 'over', places });
   }

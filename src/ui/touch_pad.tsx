@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Slot } from 'furnicrazy-core';
+import { words } from '../words/index.ts';
 import { letGo, pushStick, STICK_REACH, touch } from '../play/touch.ts';
 
 interface Origin {
@@ -99,10 +100,10 @@ export function TouchPad({ attack, skill, door }: Buttons) {
       <Stick />
       <div class="thumbs">
         {door && <Door name={door} />}
-        {skill !== null && button('skill', '特殊', skill)}
-        {button('hide', '躲')}
-        {button('jump', '跳')}
-        {button('attack', '攻擊', attack)}
+        {skill !== null && button('skill', words.match.shortSkill, skill)}
+        {button('hide', words.match.hide)}
+        {button('jump', words.match.jump)}
+        {button('attack', words.match.shortAttack, attack)}
       </div>
     </>
   );

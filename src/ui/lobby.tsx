@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { classic, OWN } from 'furnicrazy-core/content';
 import { isOpen, problem } from '../account/account.ts';
+import { inSameLanguage, nameOfPlayer, words } from '../words/index.ts';
 import { Chat } from './chat.tsx';
 import { KeySettings } from './key_settings.tsx';
 import { FurniturePicker } from './picker.tsx';
@@ -9,11 +10,13 @@ import { OwnHouse, OwnNumbers, SettingsForm } from './settings_form.tsx';
 import { Volume } from './volume.tsx';
 import { isHost, isTouch, leave, pick, players, queue, room, settings, tell, you } from './store.ts';
 
+const w = words.lobby;
+
 function Invitation() {
   const [copied, setCopied] = useState(false);
   const [refused, setRefused] = useState(false);
   // LINE opens links in a browser of its own unless told otherwise.
-  const link = `${location.origin}${location.pathname}?openExternalBrowser=1#/r/${room.value}`;
+  const link = `${location.origin}${inSameLanguage(`${location.pathname}?openExternalBrowser=1#/r/${room.value}`)}`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -26,17 +29,17 @@ function Invitation() {
   };
   return (
     <header class="invitation">
-      <span>房間</span>
+      <span>{w.room}</span>
       <strong class="code">{room.value}</strong>
       <button type="button" onClick={copy}>
-        {copied ? '已複製' : '複製邀請連結'}
+        {copied ? w.copied : w.copy}
       </button>
       <button type="button" class="quiet" onClick={leave}>
-        離開
+        {words.leave}
       </button>
       {refused && (
         <label class="by-hand">
-          瀏覽器不讓網頁複製，請自己選取：
+          {w.byHand}
           <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
         </label>
       )}
@@ -44,17 +47,14 @@ function Invitation() {
   );
 }
 
-const state = (p: (typeof players.value)[number]) => (p.host ? '房主' : !p.here ? '離線' : p.ready ? '好了' : '還在選');
+const state = (p: (typeof players.value)[number]) => (p.host ? w.host : !p.here ? w.offline : p.ready ? w.ready : w.choosing);
 
-const lasts = (seconds: number) => (seconds < 120 ? `${seconds} 秒` : `${Math.ceil(seconds / 60)} 分鐘`);
 /** Why it does not begin although the host has pressed the button. */
 function Turn() {
   const { ahead, seconds } = queue.value!;
   return (
     <p class="hint queue" role="status">
-      伺服器一次只跑得動幾場，現在都在玩。
-      {ahead > 0 && `前面還有 ${ahead} 個房間。`}
-      輪到你們會自動開始{seconds === null ? '。' : `，最慢再等 ${lasts(seconds)}。`}
+      {w.queue(ahead, seconds)}
     </p>
   );
 }
@@ -63,8 +63,14 @@ function Turn() {
 function Remove({ id, name }: { id: number; name: string }) {
   const [sure, setSure] = useState(false);
   return (
-    <button type="button" class="remove" onClick={() => (sure ? tell.remove(id) : setSure(true))} onBlur={() => setSure(false)} aria-label={`請${name}離開`}>
-      {sure ? '確定？' : '請離開'}
+    <button
+      type="button"
+      class="remove"
+      onClick={() => (sure ? tell.remove(id) : setSure(true))}
+      onBlur={() => setSure(false)}
+      aria-label={w.removeNamed(name)}
+    >
+      {sure ? w.sure : w.remove}
     </button>
   );
 }
@@ -78,21 +84,21 @@ function Slot({ at }: { at: number }) {
       <li class={p.ready || p.host ? 'person ready' : 'person'}>
         <span>{p.name}</span>
         <em>
-          {p.id === you.value && '你・'}
+          {p.id === you.value && w.youAnd}
           {state(p)}
         </em>
         {isHost.value && p.id !== you.value && <Remove key={p.id} id={p.id} name={p.name} />}
       </li>
     );
   }
-  const name = p?.name ?? '空位';
+  const name = p ? nameOfPlayer(p) : w.free;
   const look = p ? 'computer' : 'free';
   if (!isHost.value) return <li class={look}>{name}</li>;
   return (
     <li class={look}>
       <button type="button" onClick={() => tell.slot(at, !p)}>
         <span>{name}</span>
-        <em>{p ? '拿掉' : '放電腦'}</em>
+        <em>{p ? w.takeOut : w.putIn}</em>
       </button>
     </li>
   );
@@ -108,10 +114,10 @@ function AllSlots() {
         disabled={taken.length === SLOTS.length}
         onClick={() => SLOTS.filter((at) => !taken.includes(at)).forEach((at) => tell.slot(at, true))}
       >
-        空位都放電腦
+        {w.fill}
       </button>
       <button type="button" disabled={computers.length === 0} onClick={() => computers.forEach((p) => tell.slot(p.slot, false))}>
-        電腦都拿掉
+        {w.clear}
       </button>
     </div>
   );
@@ -125,19 +131,17 @@ export function Lobby() {
   const enough = here.length >= classic.players[0];
   const allReady = enough && waitingFor.length === 0;
   const hint = !enough
-    ? '至少要兩個才能開始。把連結傳給朋友，或點空位放電腦。'
+    ? w.tooFew
     : waitingFor.length > 0
-      ? `還在等 ${waitingFor.map((p) => p.name).join('、')}`
+      ? w.waitingFor(waitingFor.map((p) => p.name))
       : away.length > 0
-        ? `在線上的人都好了。${away.map((p) => p.name).join('、')}離線中，剛斷線的可以一起開始。`
-        : '大家都好了。';
+        ? w.someAway(away.map((p) => p.name))
+        : w.allReady;
   return (
     <main class="lobby">
       <Invitation />
       <section class="card people">
-        <h2>
-          玩家 {here.length}／{classic.players[1]}
-        </h2>
+        <h2>{w.players(here.length, classic.players[1])}</h2>
         <ol class="slots">
           {SLOTS.map((at) => (
             <Slot key={at} at={at} />
@@ -150,16 +154,16 @@ export function Lobby() {
         {isHost.value && !isOpen.value && problem.value && (
           <p class="problem" role="alert">
             {problem.value}
-            <a href="workshop.html" target="_blank" rel="noreferrer">
-              到傢俱後台登入
+            <a href={inSameLanguage('workshop.html')} target="_blank" rel="noreferrer">
+              {w.signIn}
             </a>
           </p>
         )}
-        {!isHost.value && settings.value.numbers === OWN && <p class="note">這個房間用的不是正式的數值，傢俱可能跟平常不一樣。</p>}
+        {!isHost.value && settings.value.numbers === OWN && <p class="note">{w.otherNumbers}</p>}
       </section>
       <section class="card">
         <FurniturePicker chosen={pick.value} />
-        <p class="note">選了什麼只有你自己看得到。</p>
+        <p class="note">{w.secret}</p>
         {queue.value && allReady ? (
           <Turn />
         ) : (
@@ -169,26 +173,26 @@ export function Lobby() {
         )}
         {isHost.value && queue.value ? (
           <button type="button" onClick={tell.stay}>
-            先不要開始
+            {w.stay}
           </button>
         ) : isHost.value ? (
           <button type="button" class="main" disabled={!allReady} onClick={tell.start}>
-            開始
+            {w.start}
           </button>
         ) : (
           <button type="button" class="main" aria-pressed={me?.ready} onClick={() => tell.ready(!me?.ready)}>
-            {me?.ready ? '再等一下' : '準備好了'}
+            {me?.ready ? w.notYet : w.iAmReady}
           </button>
         )}
       </section>
       <section class="card">
         <HowTo />
-        <h2>{isTouch.value ? '聲音' : '按鍵和聲音'}</h2>
+        <h2>{isTouch.value ? words.sound : words.keysAndSound}</h2>
         {!isTouch.value && <KeySettings />}
         <Volume />
       </section>
       <section class="card talk">
-        <h2>聊天</h2>
+        <h2>{w.chat}</h2>
         <Chat />
       </section>
     </main>

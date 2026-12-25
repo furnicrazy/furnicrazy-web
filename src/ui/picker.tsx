@@ -1,33 +1,34 @@
 import { useMemo } from 'preact/hooks';
 import { allFurniture, readyFurniture } from 'furnicrazy-core/content';
-import { characters } from '../render/looks.ts';
 import { thumbnails } from '../render/thumbnails.ts';
+import { local, words } from '../words/index.ts';
 import { tell } from './store.ts';
 
 export function FurniturePicker({ chosen, locked = false }: { chosen: string; locked?: boolean }) {
   const ids = readyFurniture();
+  const furniture = allFurniture.filter((f) => ids.includes(f.id)).map((f) => local(f));
   const pictures = useMemo(() => thumbnails(ids), []);
-  const { attack, skill } = allFurniture.find((f) => f.id === chosen) ?? {};
+  const { attack, skill } = furniture.find((f) => f.id === chosen) ?? {};
   return (
     <fieldset class="picker" disabled={locked}>
-      <legend>你要當哪一件傢俱</legend>
-      {ids.map((id) => (
+      <legend>{words.picker}</legend>
+      {furniture.map(({ id, name }) => (
         <button type="button" key={id} aria-pressed={id === chosen} onClick={() => tell.pick(id)}>
           {pictures[id] && <img src={pictures[id]} alt="" width="76" height="76" />}
-          {characters[id]!.name}
+          {name}
         </button>
       ))}
       <dl class="moves">
         {attack && (
           <div>
-            <dt>攻擊</dt>
-            <dd>{attack.about}</dd>
+            <dt>{words.attack}</dt>
+            <dd>{local(attack).about}</dd>
           </div>
         )}
         {skill && (
           <div>
-            <dt>特殊攻擊</dt>
-            <dd>{skill.about}</dd>
+            <dt>{words.skill}</dt>
+            <dd>{local(skill).about}</dd>
           </div>
         )}
       </dl>

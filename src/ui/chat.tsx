@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { LIMITS } from 'furnicrazy-core/protocol';
+import { words } from '../words/index.ts';
 import { focus, isTouch, lines, tell, type Line } from './store.ts';
 
 const Said = ({ line }: { line: Line }) => (
@@ -50,7 +51,7 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
     back();
   };
   return (
-    <section class={inMatch ? `chat in-match ${open ? 'open' : ''}` : 'chat'} aria-label="聊天">
+    <section class={inMatch ? `chat in-match ${open ? 'open' : ''}` : 'chat'} aria-label={words.chat.title}>
       <ul ref={list} aria-live="polite">
         {shown.map((line) => (
           <Said key={line.id} line={line} />
@@ -58,7 +59,7 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
       </ul>
       {inMatch && !open && canTalk && isTouch.value && (
         <button type="button" onClick={() => (focus.value = 'chat')}>
-          說話
+          {words.chat.talk}
         </button>
       )}
       {open && canTalk && (
@@ -69,8 +70,8 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={onKeyDown}
           onBlur={() => inMatch && back()}
-          placeholder="說點什麼，按 Enter 送出"
-          aria-label="聊天內容"
+          placeholder={words.chat.hint}
+          aria-label={words.chat.field}
         />
       )}
     </section>

@@ -5,29 +5,31 @@ import { BASIC, OFF, ON, OWN, roomSettings, type RoomSetting, type SettingValue 
 import { isOpen } from '../account/account.ts';
 import { drawnHouse } from '../editor/drawn_house.ts';
 import { problemsOf } from '../editor/house_file.ts';
-import { inChinese } from '../editor/problems.ts';
+import { houseProblem } from '../editor/problems.ts';
 import { changes, DRAFT_NAME, draftFile } from '../tuning/draft.ts';
 import { inWords } from '../tuning/problems.ts';
+import { inSameLanguage, local, words } from '../words/index.ts';
 import { HousePicker } from './house_picker.tsx';
 import { brought, room, tell } from './store.ts';
 
+const w = words.settings;
 /** Name of the house drawn in this browser, if it can be played. */
 const playable = computed(() => (drawnHouse.value && problemsOf(drawnHouse.value).length === 0 ? drawnHouse.value.name : null));
 
 function ChoiceField({ setting, value, locked }: { setting: RoomSetting; value: SettingValue | undefined; locked: boolean }) {
-  const options = [...setting.options];
+  const options: { value: string; name: string; about?: string }[] = setting.options.map((o) => local(o));
   // In a room the server has it; for practice what was made in this browser will do.
   if (setting.id === 'house') return <HousePicker value={value} locked={locked} own={room.value ? brought.value.house : playable.value} />;
   if (setting.id === 'numbers') {
     const own = room.value ? brought.value.numbers : isOpen.value && changes.value.length > 0 ? DRAFT_NAME : null;
-    if (own) options.push({ value: OWN, name: own, about: '不是正式的數值，只有這個房間用。' });
+    if (own) options.push({ value: OWN, name: own === DRAFT_NAME ? w.myNumbers : own, about: w.ownNumbersAbout });
     // Without a choice there is nothing to show.
     else return null;
   }
   const about = options.find((o) => o.value === value)?.about;
   return (
     <fieldset class="choice" disabled={locked}>
-      <legend>{setting.name}</legend>
+      <legend>{local(setting).name}</legend>
       <div class="row">
         {options.map((o) => (
           <button type="button" key={o.value} aria-pressed={o.value === value} onClick={() => tell.setting(setting.id, o.value)}>
@@ -46,22 +48,18 @@ function Extras({ values, locked }: { values: Record<string, SettingValue>; lock
   const on = extras.filter((s) => values[s.id] === ON);
   return (
     <fieldset class="choice" disabled={locked}>
-      <legend>玩法</legend>
+      <legend>{w.extras}</legend>
       <div class="row">
         {extras.map((s) => (
           <button type="button" key={s.id} aria-pressed={on.includes(s)} onClick={() => tell.setting(s.id, on.includes(s) ? OFF : ON)}>
-            {s.name}
+            {local(s).name}
           </button>
         ))}
       </div>
-      {on.length === 0 && (
-        <p class="note">
-          {BASIC.name}：{BASIC.about}上面的可以加進來，一起開也行。
-        </p>
-      )}
+      {on.length === 0 && <p class="note">{w.basic(local(BASIC).name, local(BASIC).about)}</p>}
       {on.map((s) => (
         <p class="note" key={s.id}>
-          {s.name}：{s.options.find((o) => o.value === ON)!.about}
+          {w.extra(local(s).name, local(s.options.find((o) => o.value === ON)!).about!)}
         </p>
       ))}
     </fieldset>
@@ -96,7 +94,7 @@ function Bring({ what, own, explain, onBrought, children }: BringProps) {
       setIssues(wrong.map(explain));
       if (wrong.length === 0) onBrought?.(text);
     } catch {
-      setIssues(['傳不上去，請再試一次。']);
+      setIssues([w.failed]);
     }
     setBusy(false);
     if (field.current) field.current.value = '';
@@ -109,13 +107,13 @@ function Bring({ what, own, explain, onBrought, children }: BringProps) {
         </button>
       )}
       <button type="button" disabled={busy} onClick={() => field.current?.click()}>
-        {busy ? '檢查中…' : what === 'house' ? '用自己的房子檔案' : '用自己的數值檔案'}
+        {busy ? w.checking : what === 'house' ? w.houseFile : w.numbersFile}
       </button>
       {children}
       <input ref={field} type="file" accept=".json,application/json" hidden onChange={(e) => void bring(e.currentTarget.files?.[0])} />
       {issues.length > 0 && (
         <div class="problem" role="alert">
-          <p>不能用：</p>
+          <p>{w.refused}</p>
           <ul>
             {issues.map((i) => (
               <li key={i}>{i}</li>
@@ -139,9 +137,9 @@ interface BringProps {
 export function OwnHouse() {
   const drawn = drawnHouse.value;
   return (
-    <Bring what="house" explain={inChinese} own={drawn && { label: `用我畫的「${drawn.name}」`, text: () => JSON.stringify(drawn) }}>
-      <a href="editor.html" target="_blank" rel="noreferrer">
-        畫一間自己的房子
+    <Bring what="house" explain={houseProblem} own={drawn && { label: w.useDrawn(drawn.name), text: () => JSON.stringify(drawn) }}>
+      <a href={inSameLanguage('editor.html')} target="_blank" rel="noreferrer">
+        {w.draw}
       </a>
     </Bring>
   );
@@ -153,13 +151,13 @@ export function OwnNumbers() {
   const file = draftFile(DRAFT_NAME);
   const isIn = sent.value !== null && brought.value.numbers === DRAFT_NAME;
   const own = {
-    label: isIn ? '我調的數值又改過了，重新帶入' : `用我調的數值（改了 ${count} 項）`,
+    label: isIn ? w.bringAgain : w.useNumbers(count),
     text: () => file,
   };
   return (
     <Bring what="numbers" explain={inWords} onBrought={(text) => (sent.value = text)} own={count > 0 && !(isIn && sent.value === file) ? own : null}>
-      <a href="workshop.html" target="_blank" rel="noreferrer">
-        調傢俱的數值
+      <a href={inSameLanguage('workshop.html')} target="_blank" rel="noreferrer">
+        {w.tune}
       </a>
     </Bring>
   );

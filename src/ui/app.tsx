@@ -1,4 +1,5 @@
-import { characters } from '../render/looks.ts';
+import { allFurniture } from 'furnicrazy-core/content';
+import { local, nameOfPlayer, words } from '../words/index.ts';
 import { Chat } from './chat.tsx';
 import { Entry } from './entry.tsx';
 import { Lobby } from './lobby.tsx';
@@ -7,12 +8,13 @@ import { connection, isHost, leave, match, over, players, practice, practise, sc
 
 /** More names than this do not fit a heading. */
 const MOST_NAMES = 3;
+const w = words.results;
 function verdict() {
   const first = over.value!.filter((p) => p.place === 1);
   const mine = first.some((p) => p.player === you.value);
-  if (first.length === 1) return mine ? '你贏了！' : `${first[0]!.name}贏了`;
-  if (mine) return '你並列第一！';
-  return first.length <= MOST_NAMES ? `${first.map((p) => p.name).join('、')}並列第一` : `${first.length} 個人並列第一`;
+  if (first.length === 1) return mine ? w.youWon : w.won(nameOfPlayer(first[0]!));
+  if (mine) return w.youTied;
+  return first.length <= MOST_NAMES ? w.tied(first.map(nameOfPlayer)) : w.manyTied(first.length);
 }
 
 function Results() {
@@ -25,16 +27,16 @@ function Results() {
           {over.value!.map((p) => (
             <li key={p.player} value={p.place} class={p.place === 1 ? 'first' : ''}>
               <b>
-                {p.name}
-                {!practice.value && p.player === you.value && '（你）'}
+                {nameOfPlayer(p)}
+                {!practice.value && p.player === you.value && w.isYou}
               </b>
-              <strong>{p.points} 分</strong>
+              <strong>{words.points(p.points)}</strong>
               <small>
                 {[
-                  characters[p.kind]!.name,
-                  ...(p.broke > 0 ? [`打壞 ${p.broke} 個`] : []),
-                  p.unbroken ? '整場沒壞過' : p.survived ? '活到最後' : '被打壞了',
-                ].join('・')}
+                  local(allFurniture.find((f) => f.id === p.kind)!).name,
+                  ...(p.broke > 0 ? [w.broke(p.broke)] : []),
+                  p.unbroken ? w.unbroken : p.survived ? w.survived : w.broken,
+                ].join(words.between)}
               </small>
             </li>
           ))}
@@ -42,17 +44,17 @@ function Results() {
         <div class="row">
           {practice.value ? (
             <button type="button" class="main" onClick={practise}>
-              再練習一次
+              {w.again}
             </button>
           ) : isHost.value ? (
             <button type="button" class="main" onClick={tell.lobby}>
-              回等待室
+              {w.toLobby}
             </button>
           ) : (
-            <p class="hint">等 {host} 帶大家回等待室，最慢一分鐘會自己回去。</p>
+            <p class="hint">{w.waitForHost(host ?? words.somebody)}</p>
           )}
           <button type="button" onClick={leave}>
-            {trying.value ? '回後台' : practice.value ? '回首頁' : '離開'}
+            {trying.value ? words.toWorkshop : practice.value ? w.toStart : words.leave}
           </button>
         </div>
       </section>
@@ -83,7 +85,7 @@ export const App = () => (
     <Screen />
     {connection.value === 'retrying' && (
       <p class="banner" role="alert">
-        連線斷了，正在接回去…
+        {words.retrying}
       </p>
     )}
   </>

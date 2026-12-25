@@ -1,7 +1,7 @@
 import { allHouses } from 'furnicrazy-core/content';
 import { describe, expect, it } from 'vitest';
 import { add, addOpening, changed, find, move, problemsOf, subjectOf } from '../src/editor/house_file.ts';
-import { inChinese } from '../src/editor/problems.ts';
+import { houseProblem } from '../src/editor/problems.ts';
 import { wholeHouse } from '../src/editor/drawn_house.ts';
 
 const house = allHouses[0]!;
@@ -16,7 +16,7 @@ describe('drawing a house', () => {
     const file = changed(house, (f) => void (f.zones[0]!.area = [5000, 5000, 100, 100]));
     const [issue] = problemsOf(file);
     expect(subjectOf(issue!)).toEqual({ list: 'zones', id: house.zones[0]!.id });
-    expect(inChinese(issue!)).toBe(`「${house.zones[0]!.id}」有數字太大、太小或不對。`);
+    expect(houseProblem(issue!)).toBe(`「${house.zones[0]!.id}」有數字太大、太小或不對。`);
   });
 
   it('puts a door into a new wall whichever way it runs, with room to slide', () => {

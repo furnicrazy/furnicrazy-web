@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { check, CLIENT_ID, isOpen, isSigningIn, problem, wakeServer } from './account.ts';
 import { drawButton } from './google.ts';
+import { inSameLanguage } from '../words/language.ts';
 
 function SignIn() {
   const place = useRef<HTMLDivElement>(null);
@@ -28,7 +29,7 @@ function SignIn() {
         )}
         {isSigningIn.value && <p role="status">正在確認。伺服器在睡的話，可能要等一到兩分鐘…</p>}
         <div ref={place} class="google" hidden={isSigningIn.value} />
-        <a href="./">回遊戲</a>
+        <a href={inSameLanguage('./')}>回遊戲</a>
       </section>
     </main>
   );

@@ -4,13 +4,14 @@ import { drawnHouse } from '../editor/drawn_house.ts';
 import { keepText, recallText } from '../kept.ts';
 import { allFurniture, extras, ON, OWN, practiceSettings, type SettingValue } from 'furnicrazy-core/content';
 import { speaker } from '../audio/speaker.ts';
-import { Filler, type LobbyPlayer, type ServerMessage } from 'furnicrazy-core/protocol';
+import { Filler, type LobbyPlayer, type ServerMessage, type Snapshot } from 'furnicrazy-core/protocol';
 import { Connection, type End, type State } from '../net/connection.ts';
 import { ownSeat } from '../net/seats.ts';
 import { loadBindings, rebind, saveBindings, usualBindings, type Action } from '../play/keys.ts';
 import { MatchClient } from '../play/match_client.ts';
 import { hasPlayed } from './newcomer.ts';
-import { Practice } from '../play/practice.ts';
+import { inSameLanguage, nameOfPlayer, words } from '../words/index.ts';
+import { Practice, type Told } from '../play/practice.ts';
 import { draft } from '../tuning/draft.ts';
 import { published, readNewest } from '../tuning/published.ts';
 
@@ -66,9 +67,15 @@ let filler = new Filler();
 let wanted: string | null = null;
 let lineId = 0;
 const say = (line: Omit<Line, 'id'>) => (lines.value = [...lines.value, { ...line, id: ++lineId }].slice(-60));
-const nameOf = (id: number) => (id === you.value ? '你' : (players.value.find((p) => p.id === id)?.name ?? practice.value?.names.get(id) ?? '有人'));
+const news = (text: string) => say({ from: '', text, kind: 'news' });
+function nameOf(id: number) {
+  const player = players.value.find((p) => p.id === id);
+  if (player) return nameOfPlayer(player);
+  const computer = practice.value?.names.get(id);
+  return computer === undefined ? words.somebody : words.computer(computer);
+}
 
-function receive(message: ServerMessage) {
+function receive(message: Exclude<Told, Snapshot> | ServerMessage) {
   switch (message.t) {
     case 'welcome':
       returning.value = false;
@@ -104,11 +111,14 @@ function receive(message: ServerMessage) {
       return match.value?.receive(filler.fill(message));
     case 'out':
       left.value = message.left;
-      say({
-        from: '',
-        text: `${message.yours ? `你打壞了${nameOf(message.player)}，加 ${match.value?.rules.mode.points.broke ?? 1} 分` : `${nameOf(message.player)}被打壞了`}${match.value?.rules.mode.repair ? '' : `，剩下 ${message.left} 個`}`,
-        kind: 'news',
-      });
+      news(
+        words.news.out(
+          nameOf(message.player),
+          message.player === you.value,
+          message.yours ? (match.value?.rules.mode.points.broke ?? 1) : null,
+          match.value?.rules.mode.repair ? null : message.left,
+        ),
+      );
       return;
     case 'over':
       hasPlayed();
@@ -117,8 +127,12 @@ function receive(message: ServerMessage) {
       match.value = null;
       return;
     case 'chat':
-      say({ from: message.from, text: message.text, kind: message.dead ? 'dead' : message.from ? 'chat' : 'news' });
+      say({ from: message.from, text: message.text, kind: message.dead ? 'dead' : 'chat' });
       return;
+    case 'news':
+      return news(words.news.said(message.news));
+    case 'decoy':
+      return news(words.news.decoy);
     case 'bye':
       return;
   }
@@ -131,7 +145,7 @@ export function enter(name: string, code?: string, seat?: string) {
   farewell.value = null;
   noPractice.value = null;
   lines.value = [];
-  link = new Connection(name, code, seat, {
+  link = new Connection(name || words.player, code, seat, {
     message: receive,
     state(s) {
       connection.value = s;
@@ -180,7 +194,7 @@ export function tryIfAsked() {
 }
 
 export function leave() {
-  if (trying.value) return location.assign(`workshop.html#${trying.value}`);
+  if (trying.value) return location.assign(inSameLanguage(`workshop.html#${trying.value}`));
   link?.leave();
   reset();
 }
@@ -226,7 +240,7 @@ export function practise() {
     // A house that somebody has drawn, or changed in another tab since it was chosen.
     console.error(error);
     reset();
-    noPractice.value = house === OWN ? '你畫的房子現在不能用來練習，多半是擺不下傢俱。請到「畫自己的房子」看哪裡要改。' : '練習沒有開始成功，請再試一次。';
+    noPractice.value = house === OWN ? words.entry.badHouse : words.entry.noPractice;
     return;
   }
   focus.value = 'match';

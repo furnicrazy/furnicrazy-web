@@ -9,6 +9,7 @@ import { cannotDraw, drawing } from '../render/cannot_draw.ts';
 import { FullScreen } from './full_screen.tsx';
 import { NoPicture } from './no_picture.tsx';
 import { takeTouch } from '../play/touch.ts';
+import { words } from '../words/index.ts';
 import { Chat } from './chat.tsx';
 import { KeySettings } from './key_settings.tsx';
 import { bindings, focus, isTouch, leave, left, practice, practise, trying } from './store.ts';
@@ -35,10 +36,9 @@ interface Hud {
 }
 const hud = signal<Hud | null>(null);
 
-/** What somebody small has to know when there is something above. */
-const COVERED = { whole: '完全蓋住了，沒人看得到', part: '有一部分露在外面', none: '' };
+const w = words.match;
 
-const doorVerb = (door: Mover) => (door.open >= 1 || (door.open > 0 && !door.opening) ? '關門' : '開門');
+const doorVerb = (door: Mover) => (door.open >= 1 || (door.open > 0 && !door.opening) ? w.closeDoor : w.openDoor);
 
 function readHud(client: MatchClient): Hud | null {
   if (!client.ready) return null;
@@ -48,12 +48,7 @@ function readHud(client: MatchClient): Hud | null {
     return {
       alive: false,
       repairing: back !== null,
-      state:
-        back !== null
-          ? `維修中，${Math.ceil(back)} 秒後在別的地方復活`
-          : client.storeys > 1
-            ? '你被打壞了。移動可以看其他人，跳可以看另一層樓。'
-            : '你被打壞了。移動可以看其他人。',
+      state: back !== null ? w.repairing(Math.ceil(back)) : client.storeys > 1 ? w.outStoreys : w.out,
       progress: null,
       attack: 0,
       skill: null,
@@ -74,15 +69,15 @@ function readHud(client: MatchClient): Hud | null {
   const phase = actor.action && rules.actions[id]!.phases[actor.action.phase]!;
   const diving = phase?.under ? 1 - actor.action!.ticks / (phase.seconds * hz) : null;
   const { cover } = client;
-  let state = '現身中，大家都看得到你的眼睛';
-  if (actor.hidden) state = cover === 'none' ? '躲藏中，看起來跟假傢俱一樣' : `躲在底下，${COVERED[cover]}`;
-  else if (id.endsWith('.dizzy')) state = '暈倒了，動不了';
-  else if (id.endsWith('.hide')) state = '正在躲回去，別動';
-  else if (id === 'door.slide') state = '正在拉門，放開才看得到後面';
-  else if (diving !== null) state = cover === 'none' ? '可以鑽到別的傢俱底下，時間到就躲在那裡' : `在底下，${COVERED[cover]}`;
-  else if (cover !== 'none') state = `在底下，眼睛還開著，${COVERED[cover]}`;
-  if (safe > 0 && actor.hidden) state = `躲好了，再閃 ${Math.ceil(safe)} 秒就跟假傢俱一樣`;
-  else if (safe > 0 && !actor.action) state = `修好了！${Math.ceil(safe)} 秒內打不壞，可以走動、躲和拉門，還不能攻擊`;
+  let state = w.seen;
+  if (actor.hidden) state = cover === 'none' ? w.hidden : w.hiddenBeneath(cover);
+  else if (id.endsWith('.dizzy')) state = w.dizzy;
+  else if (id.endsWith('.hide')) state = w.hiding;
+  else if (id === 'door.slide') state = w.pulling;
+  else if (diving !== null) state = cover === 'none' ? w.diving : w.divingBeneath(cover);
+  else if (cover !== 'none') state = w.beneath(cover);
+  if (safe > 0 && actor.hidden) state = w.safeHidden(Math.ceil(safe));
+  else if (safe > 0 && !actor.action) state = w.safe(Math.ceil(safe));
   const { world } = client as unknown as { world: World };
   const door = channel ? null : reachableMover(world, self);
   const pulling = id === 'door.slide' ? (door?.open ?? null) : null;
@@ -113,7 +108,7 @@ function LeaveButton() {
   const costly = (hud.value?.alive || hud.value?.repairing) && !practice.value;
   return (
     <button type="button" onClick={() => (costly && !sure ? setSure(true) : leave())}>
-      {sure ? '傢俱會壞掉，真的離開' : trying.value ? '回後台' : '離開'}
+      {sure ? w.leaveSure : trying.value ? words.toWorkshop : words.leave}
     </button>
   );
 }
@@ -131,9 +126,9 @@ function TurnHint() {
   if (!isTouch.value || !upright || fine) return null;
   return (
     <section class="turn-hint card" role="status">
-      <p>把手機轉成橫的，看得比較清楚。</p>
+      <p>{w.turnPhone}</p>
       <button type="button" onClick={() => setFine(true)}>
-        直的也可以
+        {w.uprightIsFine}
       </button>
     </section>
   );
@@ -147,19 +142,19 @@ function Menu() {
   if (focus.value !== 'menu') {
     return (
       <button type="button" class="menu-button" onClick={() => (focus.value = 'menu')}>
-        選單
+        {w.menu}
       </button>
     );
   }
   return (
     <aside class="card menu">
-      <h2>{isTouch.value ? '聲音' : '按鍵和聲音'}</h2>
+      <h2>{isTouch.value ? words.sound : words.keysAndSound}</h2>
       {!isTouch.value && <KeySettings />}
       <Volume />
       <FullScreen />
       <div class="row">
         <button type="button" class="main" onClick={() => (focus.value = 'match')}>
-          留在房間
+          {w.stay}
         </button>
         <LeaveButton />
       </div>
@@ -205,29 +200,25 @@ export function Match({ client }: { client: MatchClient }) {
   return (
     <main class={isTouch.value ? 'match touch' : 'match'} onTouchStart={takeTouches}>
       <canvas ref={canvas} class="stage" />
-      {!h && !cannotDraw.value && <p class="hint-bubble">正在走進房子…</p>}
+      {!h && !cannotDraw.value && <p class="hint-bubble">{w.entering}</p>}
       {cannotDraw.value && (
         <section class="card menu">
           <NoPicture />
           <LeaveButton />
         </section>
       )}
-      {trying.value && <p class="trying">試玩你調的數值</p>}
+      {trying.value && <p class="trying">{w.trying}</p>}
       <TurnHint />
       {(left.value !== null || h?.secondsLeft != null) && (
         <p class={h?.secondsLeft != null && h.secondsLeft <= HURRY_SECONDS ? 'left hurry' : 'left'}>
           {h?.secondsLeft != null && <time>{clock(h.secondsLeft)}</time>}
-          {h && <b>{h.points} 分</b>}
-          {left.value !== null && !client.rules.mode.repair && <span>剩下 {left.value} 個玩家</span>}
+          {h && <b>{words.points(h.points)}</b>}
+          {left.value !== null && !client.rules.mode.repair && <span>{w.left(left.value)}</span>}
         </p>
       )}
       {h && ring !== null && <div class="ring" style={{ '--done': `${ring * 100}%` }} />}
-      {h?.secondsLeft === 0 && <p class="hint-bubble">時間到，正在算分…</p>}
-      {h?.door && h.secondsLeft !== 0 && !isTouch.value && (
-        <p class="hint-bubble">
-          按住 {keyName(b.use)} {h.door}，放開就停{h.pulling !== null && '，方向鍵可以換方向'}
-        </p>
-      )}
+      {h?.secondsLeft === 0 && <p class="hint-bubble">{w.timeUp}</p>}
+      {h?.door && h.secondsLeft !== 0 && !isTouch.value && <p class="hint-bubble">{w.holdDoor(keyName(b.use), h.door, h.pulling !== null)}</p>}
       {h && (
         <section class="card status">
           <p>{h.state}</p>
@@ -235,10 +226,10 @@ export function Match({ client }: { client: MatchClient }) {
             <>
               {!isTouch.value && (
                 <div class="pips">
-                  <Pip name="攻擊" code={b.attack} waiting={h.attack} />
-                  {h.skill !== null && <Pip name="特殊攻擊" code={b.skill} waiting={h.skill} />}
-                  <Pip name="跳" code={b.jump} waiting={0} />
-                  <Pip name="躲" code={b.hide} waiting={0} />
+                  <Pip name={words.attack} code={b.attack} waiting={h.attack} />
+                  {h.skill !== null && <Pip name={words.skill} code={b.skill} waiting={h.skill} />}
+                  <Pip name={w.jump} code={b.jump} waiting={0} />
+                  <Pip name={w.hide} code={b.hide} waiting={0} />
                 </div>
               )}
             </>
@@ -246,11 +237,11 @@ export function Match({ client }: { client: MatchClient }) {
           {!h.alive && !h.repairing && practice.value && (
             <div class="row">
               <button type="button" class="main" onClick={practise}>
-                再來一次
+                {w.again}
               </button>
               {trying.value && (
                 <button type="button" onClick={leave}>
-                  回後台
+                  {words.toWorkshop}
                 </button>
               )}
             </div>

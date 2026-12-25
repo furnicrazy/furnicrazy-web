@@ -1,0 +1,17 @@
+{
+  "id": "./?lang=en",
+  "name": "Furnicrazy",
+  "short_name": "Furnicrazy",
+  "description": "You are a piece of furniture. Blend in with the fakes and don’t get spotted.",
+  "lang": "en",
+  "start_url": "./?lang=en",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen"],
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "./icon-180.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

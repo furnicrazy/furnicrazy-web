@@ -1,12 +1,12 @@
 import { isOpen } from '../account/account.ts';
 import { recallText } from '../kept.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { End } from '../net/connection.ts';
 import { ROOM_CODE } from 'furnicrazy-core/protocol';
 import { MatchClient } from '../play/match_client.ts';
 import { Player } from '../play/player.ts';
 import { Practice } from '../play/practice.ts';
 import { drawing } from '../render/cannot_draw.ts';
+import { inSameLanguage, words } from '../words/index.ts';
 import { FullScreen } from './full_screen.tsx';
 import { HowTo } from './how_to.tsx';
 import { NoPicture } from './no_picture.tsx';
@@ -14,19 +14,7 @@ import { SettingsForm } from './settings_form.tsx';
 import { codeInAddress, connection, enter, farewell, noPractice, pick, practising, practise, returning } from './store.ts';
 import { FurniturePicker } from './picker.tsx';
 
-const REASONS: Record<End, string> = {
-  full: '這個房間已經滿了。',
-  unknown_room: '找不到這個房間，可能已經關了。檢查代碼，或開一個新的。',
-  removed: '房主請你離開了這個房間。',
-  started: '這個房間正在對戰，等這場結束再加入。',
-  replaced: '你在另一個分頁打開了同一個位置，這裡已經斷開。',
-  restarting: '伺服器剛剛更新，請重新開房間。',
-  version: '遊戲更新了，請重新整理頁面。',
-  bad: '連線出了問題，請再試一次。',
-  busy: '現在同時在線上的人太多，過一會兒再試。',
-  updating: '伺服器正在更新，過幾分鐘再試。',
-  unreachable: '連不上伺服器。檢查網路後再試一次。',
-};
+const w = words.entry;
 
 /** A house in which furniture wanders about by itself, behind the first page. */
 function Diorama() {
@@ -69,53 +57,53 @@ export function Entry() {
           if (!waiting) go(invited ? code : undefined);
         }}
       >
-        <h1>傢俱瘋</h1>
+        <h1>{words.game}</h1>
         <NoPicture />
-        <p class="lead">你是一件傢俱。混在假的裡面，別被認出來。</p>
-        {farewell.value && <p class="problem">{REASONS[farewell.value]}</p>}
+        <p class="lead">{w.lead}</p>
+        {farewell.value && <p class="problem">{w.ends[farewell.value]}</p>}
         {noPractice.value && <p class="problem">{noPractice.value}</p>}
         {waiting ? (
           <p class="waking" role="status">
-            {returning.value ? '正在回到房間裡你的位置…' : '正在叫醒伺服器，可能要等一到兩分鐘。'}
+            {returning.value ? w.returning : w.waking}
           </p>
         ) : (
           <>
             <label>
-              你的名字
-              <input value={name} maxLength={12} onInput={(e) => setName(e.currentTarget.value)} placeholder="玩家" autocomplete="nickname" />
+              {w.name}
+              <input value={name} maxLength={12} onInput={(e) => setName(e.currentTarget.value)} placeholder={words.player} autocomplete="nickname" />
             </label>
             <label>
-              房間代碼
+              {w.code}
               <input
                 value={code}
                 maxLength={5}
                 class="code"
                 onInput={(e) => setCode(e.currentTarget.value.toUpperCase())}
-                placeholder="有代碼才填"
+                placeholder={w.codeHint}
                 autocomplete="off"
                 spellcheck={false}
               />
             </label>
             <div class="row">
               <button type="submit" class="main">
-                {invited ? `加入 ${code}` : '開新房間'}
+                {invited ? w.join(code) : w.newRoom}
               </button>
               <button type="button" onClick={practise}>
-                自己練習
+                {w.practise}
               </button>
             </div>
             <HowTo />
             <FullScreen />
             <FurniturePicker chosen={pick.value} />
             <details>
-              <summary>練習時的玩法和房子</summary>
+              <summary>{w.practiceSettings}</summary>
               <SettingsForm values={practising.value} />
             </details>
           </>
         )}
         <p class="links">
-          <a href="editor.html">畫自己的房子</a>
-          {isOpen.value && <a href="workshop.html">傢俱後台</a>}
+          <a href={inSameLanguage('editor.html')}>{w.drawHouse}</a>
+          {isOpen.value && <a href={inSameLanguage('workshop.html')}>{w.workshop}</a>}
         </p>
       </form>
     </main>

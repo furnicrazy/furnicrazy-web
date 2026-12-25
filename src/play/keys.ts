@@ -1,19 +1,20 @@
 import { keep, recall } from '../kept.ts';
+import { words } from '../words/index.ts';
 
 /** Everything a player can do in a match. One key each, and the player may change all of them. */
 export type Action = 'up' | 'down' | 'left' | 'right' | 'attack' | 'skill' | 'jump' | 'use' | 'hide';
 export type Bindings = Record<Action, string>;
 
-export const ACTIONS: { id: Action; name: string; usual: string }[] = [
-  { id: 'up', name: '往上', usual: 'ArrowUp' },
-  { id: 'down', name: '往下', usual: 'ArrowDown' },
-  { id: 'left', name: '往左', usual: 'ArrowLeft' },
-  { id: 'right', name: '往右', usual: 'ArrowRight' },
-  { id: 'attack', name: '攻擊', usual: 'KeyZ' },
-  { id: 'skill', name: '特殊攻擊', usual: 'KeyX' },
-  { id: 'jump', name: '跳', usual: 'Space' },
-  { id: 'use', name: '特殊行為', usual: 'KeyC' },
-  { id: 'hide', name: '躲回去', usual: 'KeyV' },
+export const ACTIONS: { id: Action; usual: string }[] = [
+  { id: 'up', usual: 'ArrowUp' },
+  { id: 'down', usual: 'ArrowDown' },
+  { id: 'left', usual: 'ArrowLeft' },
+  { id: 'right', usual: 'ArrowRight' },
+  { id: 'attack', usual: 'KeyZ' },
+  { id: 'skill', usual: 'KeyX' },
+  { id: 'jump', usual: 'Space' },
+  { id: 'use', usual: 'KeyC' },
+  { id: 'hide', usual: 'KeyV' },
 ];
 /** Keys the pages use themselves. */
 const RESERVED = ['Escape', 'Enter', 'NumpadEnter', 'Tab'];
@@ -36,17 +37,13 @@ const NAMES: Record<string, string> = {
   ArrowDown: '↓',
   ArrowLeft: '←',
   ArrowRight: '→',
-  Space: '空白鍵',
-  ShiftLeft: '左 Shift',
-  ShiftRight: '右 Shift',
-  ControlLeft: '左 Ctrl',
-  ControlRight: '右 Ctrl',
+  ...words.keys.names,
   Comma: ',',
   Period: '.',
   Slash: '/',
   Semicolon: ';',
 };
-export const keyName = (code: string) => NAMES[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, '數字鍵 ');
+export const keyName = (code: string) => NAMES[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, words.keys.numpad);
 
 const STORE = 'furnicrazy.keys';
 export function loadBindings(): Bindings {

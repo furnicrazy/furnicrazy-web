@@ -1,5 +1,6 @@
 import type { SceneFile } from 'furnicrazy-core';
 import { allFloors, allObjects, objectRules, problemsWith } from 'furnicrazy-core/content';
+import { local, words } from '../words/index.ts';
 
 /** Everything snaps to this many centimetres. */
 export const SNAP = 10;
@@ -14,8 +15,8 @@ type Area = [number, number, number, number];
 type Wall = SceneFile['walls'][number];
 type Opening = NonNullable<Wall['openings']>[number];
 
-export const LIST_NAMES: Record<List, string> = { surfaces: '地板', walls: '牆', objects: '東西', stairs: '樓梯', zones: '擺放區' };
-export const FLOOR_LOOKS = allFloors.map((f): [string, string] => [f.id, f.name]);
+export const LIST_NAMES: Record<List, string> = words.editor.lists;
+export const FLOOR_LOOKS = allFloors.map((f): [string, string] => [f.id, local(f).name]);
 const floorColours = new Map(allFloors.map((f) => [f.id, f.colours[0]!]));
 /** The colour that covers most of something, seen from above. */
 const thingColours = new Map(
@@ -26,7 +27,10 @@ const thingColours = new Map(
 );
 export const floorColour = (look: string) => floorColours.get(look) ?? '#cccccc';
 export const thingColour = (id: string) => thingColours.get(id) ?? '#cccccc';
-export const objectName = (id: string) => allObjects.find((o) => o.rules.id === id)?.name ?? id;
+export function objectName(id: string) {
+  const object = allObjects.find((o) => o.rules.id === id);
+  return object ? local(object).name : id;
+}
 
 /** The same check as on the server. */
 export const problemsOf = (file: SceneFile) => problemsWith(JSON.stringify(file));
@@ -132,7 +136,7 @@ export function addOpening(file: SceneFile, wallId: string, withDoor: boolean): 
     file.objects.push({ id, storey: wall.storey, object: 'sliding_door', at: [a[0] + dx * middle, a[1] + dy * middle], turn, size: [wide, 6] });
     return null;
   }
-  return `這面牆不夠長，至少要 ${needed} 公分的空間。`;
+  return words.editor.wallTooShort(needed);
 }
 
 export const footprintOf = (o: SceneFile['objects'][number]): Area => {

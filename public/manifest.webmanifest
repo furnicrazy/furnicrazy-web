@@ -3,7 +3,7 @@
   "name": "傢俱瘋",
   "short_name": "傢俱瘋",
   "description": "你是一件傢俱。混在假的裡面，別被認出來。",
-  "lang": "zh-Hant",
+  "lang": "zh-TW",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -13,6 +13,7 @@ import { catchUp } from '../tuning/history.ts';
 import { inWords } from '../tuning/problems.ts';
 import { publishedProblem, readNewest } from '../tuning/published.ts';
 import '../ui/style.css';
+import { inSameLanguage } from '../words/language.ts';
 import { Bench, sizeOf, type Look, type Move } from './bench.ts';
 import { Compare } from './compare.tsx';
 import { ALLOWED_GAP, gapOf } from './gap.ts';
@@ -222,7 +223,7 @@ function About() {
 function tryAddress() {
   const id = owner.value;
   const kind = isFurniture(id) ? id : isFurniture(model.value) ? model.value : 'vacuum';
-  return `./#/try/${kind}/${id === DOG ? 'pets' : folk.some((one) => one.id === id) ? 'babies' : 'classic'}/${id}`;
+  return inSameLanguage(`./#/try/${kind}/${id === DOG ? 'pets' : folk.some((one) => one.id === id) ? 'babies' : 'classic'}/${id}`);
 }
 
 function Header() {
@@ -244,7 +245,7 @@ function Header() {
       ) : (
         <p class="state">跟正式的數值一樣</p>
       )}
-      <a class="back" href="./">
+      <a class="back" href={inSameLanguage('./')}>
         回遊戲
       </a>
       {account.value && (

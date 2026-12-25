@@ -393,6 +393,6 @@ describe('practice', () => {
       survived: true,
       unbroken: false,
     });
-    expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.name.startsWith('電腦'))).toBe(true);
+    expect(over[0]!.places.slice(1).every((p) => p.place === 2 && p.computer)).toBe(true);
   });
 });

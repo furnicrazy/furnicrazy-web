@@ -16,6 +16,13 @@ import { FurniturePicker } from './picker.tsx';
 
 const w = words.entry;
 
+const CODE_LENGTH = 5;
+/** What was typed or pasted as the code of a room, which may be the whole link to it. */
+function codeFrom(text: string) {
+  const [, linked] = /#\/r\/(\w+)/.exec(text) ?? [];
+  return (linked ?? text.replace(/\s/g, '')).toUpperCase().slice(0, CODE_LENGTH);
+}
+
 /** A house in which furniture wanders about by itself, behind the first page. */
 function Diorama() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -44,8 +51,8 @@ function Diorama() {
 export function Entry() {
   const [name, setName] = useState(recallText('furnicrazy.name') ?? '');
   const [code, setCode] = useState(codeInAddress());
+  const [isWrong, setWrong] = useState(false);
   const waiting = connection.value !== null || returning.value;
-  const invited = ROOM_CODE.test(code);
   const go = (room?: string) => enter(name.trim(), room);
   return (
     <main class="entry">
@@ -54,7 +61,10 @@ export function Entry() {
         class="card entry-card"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!waiting) go(invited ? code : undefined);
+          if (waiting) return;
+          // Whoever has a code wants to join somebody, not to sit in a new room alone.
+          if (code && !ROOM_CODE.test(code)) return setWrong(true);
+          go(code || undefined);
         }}
       >
         <h1>{words.game}</h1>
@@ -76,17 +86,27 @@ export function Entry() {
               {w.code}
               <input
                 value={code}
-                maxLength={5}
                 class="code"
-                onInput={(e) => setCode(e.currentTarget.value.toUpperCase())}
+                onInput={(e) => {
+                  const field = e.currentTarget;
+                  const next = codeFrom(field.value);
+                  if (field.value !== next) field.value = next;
+                  setCode(next);
+                  setWrong(false);
+                }}
                 placeholder={w.codeHint}
                 autocomplete="off"
                 spellcheck={false}
               />
             </label>
+            {isWrong && (
+              <p class="problem" role="alert">
+                {w.wrongCode}
+              </p>
+            )}
             <div class="row">
               <button type="submit" class="main">
-                {invited ? w.join(code) : w.newRoom}
+                {code ? w.join(code) : w.newRoom}
               </button>
               <button type="button" onClick={practise}>
                 {w.practise}

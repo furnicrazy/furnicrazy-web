@@ -1,5 +1,5 @@
 import { Packr } from 'msgpackr';
-import { CORE_VERSION, PROTOCOL, type ClientMessage, type Farewell, type ServerMessage, type ServerVersion } from 'furnicrazy-core/protocol';
+import { CORE_VERSION, HOUSE_BYTES, PROTOCOL, type ClientMessage, type Farewell, type ServerMessage, type ServerVersion } from 'furnicrazy-core/protocol';
 import { freeSeat, keepSeat } from './seats.ts';
 import { server, WAKING_SECONDS } from './server.ts';
 
@@ -156,12 +156,17 @@ export class Connection {
     this.on.closed(why);
   }
 
-  send(message: ClientMessage) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(packr.pack(message));
+  /** False without a connection. */
+  send(message: ClientMessage): boolean {
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.socket.send(packr.pack(message));
+    return true;
   }
 
   /** Sends a file: a house or tuned numbers. Returns what is wrong with it, or an empty list. */
   async bring(what: 'house' | 'numbers', text: string, headers: Record<string, string> = {}): Promise<string[]> {
+    // The server hangs up on what is far too large before it can say why.
+    if (text.length > HOUSE_BYTES) return [`the file is larger than ${HOUSE_BYTES / 1024} KiB`];
     const address = new URL(`/rooms/${this.room}/${what}`, server);
     const response = await fetch(address, {
       method: 'POST',

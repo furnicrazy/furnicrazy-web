@@ -1,8 +1,8 @@
 import { computed, effect, signal } from '@preact/signals';
-import { known, readTuning, type Numbers } from 'furnicrazy-core/content';
+import { readTuning, type Numbers } from 'furnicrazy-core/content';
 import { inTab, keep, recall } from '../kept.ts';
 import { detach, differences, rebase, release, restore, toFile, toPublish, turnTo } from './change.ts';
-import { published } from './published.ts';
+import { ownersIn, published, soundNumbers } from './published.ts';
 
 /** What a room calls the numbers that somebody is tuning. */
 export const DRAFT_NAME = '我調的數值';
@@ -33,7 +33,7 @@ export interface Version {
 }
 
 /** Kept numbers may be from another version of the page. What is wrong with them is to be seen, not dropped. */
-const sound = (numbers: unknown): Numbers => (numbers && typeof numbers === 'object' ? known(numbers as Numbers) : {});
+const sound = soundNumbers;
 const soundState = (s: Partial<State> | null): State => ({ numbers: sound(s?.numbers), basedOn: sound(s?.basedOn) });
 
 /** Moves something kept from earlier on to the published numbers as they are now. */
@@ -67,9 +67,14 @@ export const changes = computed(() => differences(published.value, draft.value))
 export const clashes = computed(() => clashing.value.filter((c) => changes.value.some((d) => d.owner === c.owner && d.dial.key === c.key)));
 export const canUndo = computed(() => undoable.value.length > 0);
 export const canRedo = computed(() => redoable.value.length > 0);
+/** Whether something that was kept is a version, whatever numbers are in it. */
+function isVersion(kept: unknown): kept is Version {
+  const { id, name, at } = (kept ?? {}) as Partial<Version>;
+  return typeof id === 'string' && typeof name === 'string' && !Number.isNaN(Date.parse(at ?? ''));
+}
 const readVersions = () => {
   const kept = recall(VERSIONS);
-  return Array.isArray(kept) ? (kept as Version[]) : [];
+  return Array.isArray(kept) ? kept.filter(isVersion).map((v) => ({ ...v, numbers: ownersIn(v.numbers) })) : [];
 };
 export const versions = signal<Version[]>(readVersions());
 

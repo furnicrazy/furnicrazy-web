@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LIMITS } from 'furnicrazy-core/protocol';
 import { words } from '../words/index.ts';
-import { focus, isTouch, lines, tell, type Line } from './store.ts';
+import { focus, isTouch, lines, tell, type Line, type Unsaid } from './store.ts';
 
 const Said = ({ line }: { line: Line }) => (
   <li class={line.kind}>
@@ -13,6 +13,7 @@ const Said = ({ line }: { line: Line }) => (
 /** `inMatch`: only the last few lines, and the field appears with Enter. */
 export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; canTalk?: boolean }) {
   const [text, setText] = useState('');
+  const [unsaid, setUnsaid] = useState<Unsaid | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const open = !inMatch || focus.value === 'chat';
@@ -29,7 +30,8 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, [inMatch, canTalk]);
-  useEffect(() => {
+  // At once: after the next frame, the first letter would already be lost.
+  useLayoutEffect(() => {
     if (inMatch && open) field.current?.focus();
   }, [open]);
   useEffect(() => {
@@ -38,6 +40,7 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
 
   const back = () => {
     setText('');
+    setUnsaid(null);
     if (inMatch) focus.value = 'match';
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -47,8 +50,10 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
     e.stopPropagation();
     if (e.key === 'Escape') return back();
     e.preventDefault();
-    if (text.trim()) tell.chat(text);
-    back();
+    // What is not sent stays, to be sent a little later.
+    const problem = text.trim() ? tell.chat(text) : null;
+    if (problem) setUnsaid(problem);
+    else back();
   };
   return (
     <section class={inMatch ? `chat in-match ${open ? 'open' : ''}` : 'chat'} aria-label={words.chat.title}>
@@ -61,6 +66,11 @@ export function Chat({ inMatch = false, canTalk = true }: { inMatch?: boolean; c
         <button type="button" onClick={() => (focus.value = 'chat')}>
           {words.chat.talk}
         </button>
+      )}
+      {open && canTalk && unsaid && (
+        <p class="unsaid" role="alert">
+          {words.chat[unsaid]}
+        </p>
       )}
       {open && canTalk && (
         <input

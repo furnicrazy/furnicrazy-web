@@ -299,7 +299,8 @@ kbd {
 }
 .slots {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Two beside each other at most, and only where a name, how somebody is and the button fit next to it. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(230px, 40%)), 1fr));
   gap: 6px;
 }
 /* A place looks the same whether it can be pressed or not. */
@@ -395,7 +396,8 @@ kbd {
 .chat:not(.in-match) ul {
   height: 190px;
   overflow: auto;
-  align-content: end;
+  /* Without "safe", nobody could scroll up to what was said first. */
+  align-content: safe end;
   margin-bottom: 8px;
 }
 .chat b {
@@ -408,6 +410,14 @@ kbd {
 }
 .chat .dead {
   opacity: 0.7;
+}
+.chat .unsaid {
+  margin-bottom: 6px;
+  color: var(--sofa);
+  font-size: 0.92rem;
+}
+.chat.in-match .unsaid {
+  color: #ffb3a1;
 }
 
 .match {

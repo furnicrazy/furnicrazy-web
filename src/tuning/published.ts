@@ -9,9 +9,15 @@ const STORE = 'furnicrazy.published';
 /** For this long after a change, the address above may still give the numbers from before it. */
 const BEHIND_MS = 5 * 60_000;
 
+/** What was kept may be damaged, or from another version: only what belongs to somebody counts. */
+export const ownersIn = (kept: unknown): Numbers =>
+  Object.fromEntries(Object.entries(kept ?? {}).filter(([, values]) => values !== null && typeof values === 'object'));
+/** The same without what this page does not know. */
+export const soundNumbers = (kept: unknown): Numbers => known(ownersIn(kept));
+
 function lastRead(): { numbers: Numbers; sureUntil: number } {
   const { numbers, sureUntil } = (recall(STORE) ?? {}) as { numbers?: Numbers; sureUntil?: number };
-  return { numbers: numbers && typeof numbers === 'object' ? known(numbers) : PUBLISHED, sureUntil: Number(sureUntil) || 0 };
+  return { numbers: numbers && typeof numbers === 'object' ? soundNumbers(numbers) : PUBLISHED, sureUntil: Number(sureUntil) || 0 };
 }
 const kept = lastRead();
 let { sureUntil } = kept;

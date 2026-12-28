@@ -49,6 +49,7 @@ export const zh = {
     name: '你的名字',
     code: '房間代碼',
     codeHint: '有代碼才填',
+    wrongCode: '房間代碼是 5 個字，沒有 0、1、I、L、O。檢查一下，或清掉它來開新房間。',
     join: (code: string) => `加入 ${code}`,
     newRoom: '開新房間',
     practise: '自己練習',
@@ -169,7 +170,14 @@ export const zh = {
     ownFacts: '自己畫的',
   },
 
-  chat: { title: '聊天', talk: '說話', hint: '說點什麼，按 Enter 送出', field: '聊天內容' },
+  chat: {
+    title: '聊天',
+    talk: '說話',
+    hint: '說點什麼，按 Enter 送出',
+    field: '聊天內容',
+    tooFast: '說得太快了，還沒有送出。等一下再按 Enter。',
+    cutOff: '連線斷了，還沒有送出。接回來再按 Enter。',
+  },
   keysAndSound: '按鍵和聲音',
   sound: '聲音',
   volume: '音量',

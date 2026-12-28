@@ -4,7 +4,7 @@ import { drawnHouse } from '../editor/drawn_house.ts';
 import { keepText, recallText } from '../kept.ts';
 import { allFurniture, extras, ON, OWN, practiceSettings, type SettingValue } from 'furnicrazy-core/content';
 import { speaker } from '../audio/speaker.ts';
-import { Filler, type LobbyPlayer, type ServerMessage, type Snapshot } from 'furnicrazy-core/protocol';
+import { Filler, LIMITS, type LobbyPlayer, type ServerMessage, type Snapshot } from 'furnicrazy-core/protocol';
 import { Connection, type End, type State } from '../net/connection.ts';
 import { ownSeat } from '../net/seats.ts';
 import { loadBindings, rebind, saveBindings, usualBindings, type Action } from '../play/keys.ts';
@@ -249,6 +249,21 @@ export function practise() {
   match.value = client;
 }
 
+/** Messages arrive a little sooner or later than they were sent, and the server drops what comes too soon without a word. */
+const TO_BE_SURE_SECONDS = 0.2;
+/** When everything that was said is through, counted like on the server: so many at once, then one after another. */
+let quietAt = 0;
+/** Why something that was said is not on its way. */
+export type Unsaid = 'tooFast' | 'cutOff';
+function talk(text: string): Unsaid | null {
+  const now = performance.now() / 1000;
+  const each = LIMITS.chatSecondsPerMessage + TO_BE_SURE_SECONDS;
+  if (quietAt - now > each * (LIMITS.chatBurst - 1)) return 'tooFast';
+  if (!link?.send({ t: 'chat', text })) return 'cutOff';
+  quietAt = Math.max(now, quietAt) + each;
+  return null;
+}
+
 export const tell = {
   pick(kind: string) {
     wanted = kind;
@@ -271,7 +286,7 @@ export const tell = {
   start: () => link?.send({ t: 'start' }),
   stay: () => link?.send({ t: 'stay' }),
   lobby: () => link?.send({ t: 'lobby' }),
-  chat: (text: string) => link?.send({ t: 'chat', text }),
+  chat: talk,
 };
 
 export function bindKey(action: Action, code: string) {

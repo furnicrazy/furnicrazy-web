@@ -1,6 +1,7 @@
 import '@fontsource/huninn/400.css';
 import { render } from 'preact';
 import { App } from './ui/app.tsx';
+import { ignoreSecondPresses } from './ui/second_press.ts';
 import { returnToSeat, tryIfAsked } from './ui/store.ts';
 import './ui/style.css';
 import { keepFromZooming } from './ui/zoom.ts';
@@ -12,6 +13,7 @@ addEventListener('hashchange', () => location.reload());
 
 translateDocument(words.game);
 keepFromZooming();
+ignoreSecondPresses();
 tryIfAsked();
 void returnToSeat();
 render(<App />, document.getElementById('app')!);

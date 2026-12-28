@@ -45,6 +45,7 @@ export const en: Words = {
     name: 'Your name',
     code: 'Room code',
     codeHint: 'Only if you have one',
+    wrongCode: 'A room code has 5 characters and never contains 0, 1, I, L or O. Check it, or clear it to open a new room.',
     join: (code) => `Join ${code}`,
     newRoom: 'New room',
     practise: 'Practice alone',
@@ -164,7 +165,14 @@ export const en: Words = {
     ownFacts: 'Self-drawn',
   },
 
-  chat: { title: 'Chat', talk: 'Chat', hint: 'Say something, Enter to send', field: 'Message' },
+  chat: {
+    title: 'Chat',
+    talk: 'Chat',
+    hint: 'Say something, Enter to send',
+    field: 'Message',
+    tooFast: 'That was too fast, so it is not sent yet. Wait a moment and press Enter again.',
+    cutOff: 'The connection is lost, so it is not sent yet. Press Enter again once it is back.',
+  },
   keysAndSound: 'Keys and sound',
   sound: 'Sound',
   volume: 'Volume',

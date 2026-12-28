@@ -9,6 +9,7 @@ import './editor.css';
 import { add, addOpening, changed, find, FLOOR_LOOKS, LIST_NAMES, move, objectName, problemsOf, snap, subjectOf, type Selected } from './house_file.ts';
 import { Plan } from './plan.tsx';
 import { houseProblem } from './problems.ts';
+import { ignoreSecondPresses } from '../ui/second_press.ts';
 import { inSameLanguage, local, translateDocument, words } from '../words/index.ts';
 
 const w = words.editor;
@@ -402,4 +403,5 @@ function Editor() {
 }
 
 translateDocument(words.editorTitle);
+ignoreSecondPresses();
 render(<Editor />, document.getElementById('app')!);

@@ -12,6 +12,7 @@ import { canRedo, canUndo, changes, isKept, mistakes, redo, undo } from '../tuni
 import { catchUp } from '../tuning/history.ts';
 import { inWords } from '../tuning/problems.ts';
 import { publishedProblem, readNewest } from '../tuning/published.ts';
+import { ignoreSecondPresses } from '../ui/second_press.ts';
 import '../ui/style.css';
 import { inSameLanguage } from '../words/language.ts';
 import { Bench, sizeOf, type Look, type Move } from './bench.ts';
@@ -376,6 +377,7 @@ function Office() {
   );
 }
 
+ignoreSecondPresses();
 render(
   <Gate>
     <Office />

@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { ACTIONS, keyName, type Action } from '../play/keys.ts';
 import { words } from '../words/index.ts';
 import { bindings, bindKey, resetKeys } from './store.ts';
 
 export function KeySettings() {
   const [waiting, setWaiting] = useState<Action | null>(null);
-  useEffect(() => {
+  // Listens as soon as the button says so. After the next frame would be too late for a quick hand.
+  useLayoutEffect(() => {
     if (!waiting) return;
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();

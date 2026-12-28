@@ -91,7 +91,7 @@
   height: 100%;
   overflow: auto;
   display: grid;
-  place-content: center;
+  place-content: safe center;
   padding: 16px;
   background: var(--wood);
 }

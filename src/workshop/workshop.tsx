@@ -193,7 +193,7 @@ function Preview({ bench }: { bench: Bench_ }) {
             </button>
           )}
           {isFurniture(id) && <Toggle on={showsChanges.value} name="改了就演一次" flip={() => (showsChanges.value = !showsChanges.value)} />}
-          {character?.attack && <Toggle on={decoy} name="前面放假傢俱" flip={() => choose({ decoy: !decoy })} />}
+          {character?.attack && <Toggle on={decoy} name="前面放真傢俱" flip={() => choose({ decoy: !decoy })} />}
           {isFurniture(id) && <Toggle on={sight} name="視野" flip={() => choose({ sight: !sight })} />}
           {character && <Toggle on={body} name="碰撞範圍" flip={() => choose({ body: !body })} />}
           {character && <Toggle on={compare} name="比大小" flip={() => choose({ compare: !compare })} />}

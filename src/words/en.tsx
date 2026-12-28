@@ -11,7 +11,7 @@ const COVERED = { whole: 'fully covered, nobody can see you', part: 'but part of
 export const en: Words = {
   game: 'Furnicrazy',
   editorTitle: 'Furnicrazy: Draw a House',
-  description: 'You are a piece of furniture. Blend in with the fakes and don’t get spotted. Up to 8 players, just open the link and play.',
+  description: 'You are fake furniture. Blend in with the real pieces and don’t get spotted. Up to 8 players, just open the link and play.',
   you: 'You',
   somebody: 'Somebody',
   player: 'Player',
@@ -24,7 +24,7 @@ export const en: Words = {
   skill: 'Special',
 
   entry: {
-    lead: 'You are a piece of furniture. Blend in with the fakes and don’t get spotted.',
+    lead: 'You are fake furniture. Blend in with the real pieces and don’t get spotted.',
     ends: {
       full: 'This room is full.',
       unknown_room: 'There is no such room, it may have closed. Check the code, or open a new room.',
@@ -73,7 +73,7 @@ export const en: Words = {
           return 'This house is too complicated for the server, so everything moves slower. It helps to use fewer walls, stairs and objects.';
       }
     },
-    decoy: 'That one is a fake: it cannot be broken, only pushed. Opponents are the ones that grow eyes.',
+    decoy: 'That one is real furniture: it cannot be broken, only pushed. Opponents are the ones that grow eyes.',
     out: (name, isYou, points, left) =>
       `${points !== null ? `You broke ${name}: +${many(points, 'point')}` : isYou ? 'You were broken' : `${name} was broken`}${left === null ? '' : `, ${left} left`}`,
   },
@@ -195,7 +195,7 @@ export const en: Words = {
     outStoreys: 'You were broken. Move to watch the others, jump to see another floor.',
     out: 'You were broken. Move to watch the others.',
     seen: 'Exposed: everybody can see your eyes',
-    hidden: 'Hidden: you look just like a fake',
+    hidden: 'Hidden: you look just like real furniture',
     hiddenBeneath: (cover) => `Hidden underneath, ${COVERED[cover]}`,
     dizzy: 'Dizzy, you cannot move',
     hiding: 'Hiding, don’t move',
@@ -203,7 +203,7 @@ export const en: Words = {
     diving: 'Slip under other furniture; when time runs out you hide right there',
     divingBeneath: (cover) => `Underneath, ${COVERED[cover]}`,
     beneath: (cover) => `Underneath with your eyes open, ${COVERED[cover]}`,
-    safeHidden: (seconds) => `Hidden. ${seconds} s more of blinking, then you look like a fake`,
+    safeHidden: (seconds) => `Hidden. ${seconds} s more of blinking, then you look like real furniture`,
     safe: (seconds) => `Repaired! Unbreakable for ${seconds} s: walk, hide or slide doors, but no attacks yet`,
     leaveSure: 'Break my furniture and leave',
     turnPhone: 'Turn your phone sideways for a better view.',
@@ -224,16 +224,16 @@ export const en: Words = {
 
   howTo: {
     title: 'How to play',
-    aim: 'You are a piece of furniture in a house full of fakes that look the same. Find the other players and break them.',
+    aim: 'You are a fake piece of furniture in a house full of real ones that look the same. Find the other players and break them.',
     points: (mode) => `${mode.seconds !== null ? `A match lasts ${lasts(mode.seconds)}. ` : ''}${pointsInEnglish(mode)}`,
     eyes: 'As soon as you move you grow eyes, and anybody who sees you knows.',
     hide: (key, seconds) => (
       <>
-        Stop and press {key ? key('hide') : '“Hide”'}: {seconds === null ? 'after a while' : `after ${many(seconds, 'second')}`} you look like a fake again.
-        Moving or being hit in between starts it over.
+        Stop and press {key ? key('hide') : '“Hide”'}: {seconds === null ? 'after a while' : `after ${many(seconds, 'second')}`} you look like real furniture
+        again. Moving or being hit in between starts it over.
       </>
     ),
-    decoys: 'Fakes cannot be broken, only pushed. Players break with a single hit, and so do you.',
+    decoys: 'Real furniture cannot be broken, only pushed. Players are fakes: they break with a single hit, and so do you.',
     remember: 'Remember what is in every room. If something is gone, or suddenly there is one more, that is a player.',
     touch: 'Hold the phone sideways. Move with your left thumb on the left of the screen; the buttons on the right are Attack, Special, Jump and Hide.',
     keys: (key) => (

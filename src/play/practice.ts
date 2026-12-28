@@ -118,8 +118,8 @@ export class Practice {
   private explain() {
     const { world } = this;
     const hits = world.bodies.find((b) => b.id === this.me)?.actor?.action?.hits ?? {};
-    const isFake = world.bodies.some((b) => !b.actor && !b.npc && b.hitTick === world.tick && b.id in hits);
-    if (!isFake || world.tick < this.quietUntil) return;
+    const isDecoy = world.bodies.some((b) => !b.actor && !b.npc && b.hitTick === world.tick && b.id in hits);
+    if (!isDecoy || world.tick < this.quietUntil) return;
     this.quietUntil = world.tick + QUIET_SECONDS * world.hz;
     this.hear({ t: 'decoy' });
   }

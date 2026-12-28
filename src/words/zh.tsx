@@ -13,7 +13,7 @@ const USED_UP = '今天玩的人太多，伺服器的流量用完了。明天早
 export const zh = {
   game: '傢俱瘋',
   editorTitle: '傢俱瘋：畫房子',
-  description: '你是一件傢俱。混在假的裡面，別被認出來。最多 8 個人，打開連結就能玩。',
+  description: '你是一件假傢俱。混在真的裡面，別被認出來。最多 8 個人，打開連結就能玩。',
   you: '你',
   somebody: '有人',
   /** For whoever gives no name. */
@@ -28,7 +28,7 @@ export const zh = {
   skill: '特殊攻擊',
 
   entry: {
-    lead: '你是一件傢俱。混在假的裡面，別被認出來。',
+    lead: '你是一件假傢俱。混在真的裡面，別被認出來。',
     ends: {
       full: '這個房間已經滿了。',
       unknown_room: '找不到這個房間，可能已經關了。檢查代碼，或開一個新的。',
@@ -77,7 +77,7 @@ export const zh = {
           return '這間房子太複雜，伺服器算不過來，所以動作會變慢。牆、樓梯和物件少一點就會正常。';
       }
     },
-    decoy: '這件是假的，打不壞，只會被推開。會長眼睛的才是對手。',
+    decoy: '這件是真的傢俱，打不壞，只會被推開。會長眼睛的才是對手。',
     /** `points`: those that the reader gets for it. `left` is null where nobody is ever out. */
     out: (name: string, isYou: boolean, points: number | null, left: number | null) =>
       `${points !== null ? `你打壞了${name}，加 ${points} 分` : `${isYou ? '你' : name}被打壞了`}${left === null ? '' : `，剩下 ${left} 個`}`,
@@ -206,7 +206,7 @@ export const zh = {
     outStoreys: '你被打壞了。移動可以看其他人，跳可以看另一層樓。',
     out: '你被打壞了。移動可以看其他人。',
     seen: '現身中，大家都看得到你的眼睛',
-    hidden: '躲藏中，看起來跟假傢俱一樣',
+    hidden: '躲藏中，看起來跟真傢俱一樣',
     hiddenBeneath: (cover: Covered) => `躲在底下，${COVERED[cover]}`,
     dizzy: '暈倒了，動不了',
     hiding: '正在躲回去，別動',
@@ -214,7 +214,7 @@ export const zh = {
     diving: '可以鑽到別的傢俱底下，時間到就躲在那裡',
     divingBeneath: (cover: Covered) => `在底下，${COVERED[cover]}`,
     beneath: (cover: Covered) => `在底下，眼睛還開著，${COVERED[cover]}`,
-    safeHidden: (seconds: number) => `躲好了，再閃 ${seconds} 秒就跟假傢俱一樣`,
+    safeHidden: (seconds: number) => `躲好了，再閃 ${seconds} 秒就跟真傢俱一樣`,
     safe: (seconds: number) => `修好了！${seconds} 秒內打不壞，可以走動、躲和拉門，還不能攻擊`,
     leaveSure: '傢俱會壞掉，真的離開',
     turnPhone: '把手機轉成橫的，看得比較清楚。',
@@ -236,7 +236,7 @@ export const zh = {
 
   howTo: {
     title: '怎麼玩',
-    aim: '你是一件傢俱，混在一屋子一樣的假傢俱裡，要找出其他玩家打壞他們。',
+    aim: '你是一件假傢俱，混在一屋子一樣的真傢俱裡，要找出其他玩家打壞他們。',
     points: (mode: Parameters<typeof pointsInWords>[0]) =>
       `${mode.seconds !== null ? `一場 ${mode.seconds < 120 ? `${mode.seconds} 秒` : `${mode.seconds / 60} 分鐘`}。` : ''}${pointsInWords(mode)}`,
     eyes: '一動就會長出眼睛，看得到你的人都會發現。',
@@ -244,10 +244,10 @@ export const zh = {
     hide: (key: Key | null, seconds: number | null): ComponentChildren => (
       <>
         停下來{key ? <>按 {key('hide')}</> : '按「躲」'}，{seconds === null ? '過一會兒' : `${seconds} 秒`}
-        後又跟假的一樣。中途移動或被打到就要重來。
+        後又跟真的一樣。中途移動或被打到就要重來。
       </>
     ),
-    decoys: '假傢俱打不壞，只會被推開。玩家的傢俱打中一下就壞，你也一樣。',
+    decoys: '真傢俱打不壞，只會被推開。玩家是假傢俱，打中一下就壞，你也一樣。',
     remember: '記住每個房間有什麼。東西不見了，或突然多了一個，那就是人。',
     touch: '手機橫著拿。左手拇指放在畫面左邊移動，右邊的按鈕是攻擊、特殊攻擊、跳和躲。',
     keys: (key: Key): ComponentChildren => (

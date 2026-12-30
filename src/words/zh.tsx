@@ -79,6 +79,8 @@ export const zh = {
       }
     },
     decoy: '這件是真的傢俱，打不壞，只會被推開。會長眼睛的才是對手。',
+    /** For a match without a limit: other rooms wait for their turn, or, with null, none does any more. */
+    limit: (seconds: number | null) => (seconds === null ? '沒有別的房間在排隊了，這一場又不限時了。' : `有別的房間在排隊，這一場最多再打 ${lasts(seconds)}。`),
     /** `points`: those that the reader gets for it. `left` is null where nobody is ever out. */
     out: (name: string, isYou: boolean, points: number | null, left: number | null) =>
       `${points !== null ? `你打壞了${name}，加 ${points} 分` : `${isYou ? '你' : name}被打壞了`}${left === null ? '' : `，剩下 ${left} 個`}`,

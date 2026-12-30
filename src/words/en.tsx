@@ -75,6 +75,7 @@ export const en: Words = {
       }
     },
     decoy: 'That one is real furniture: it cannot be broken, only pushed. Opponents are the ones that grow eyes.',
+    limit: (seconds) => (seconds === null ? 'No room is waiting any more: no limit again.' : `Another room is waiting: ${lasts(seconds)} left at most.`),
     out: (name, isYou, points, left) =>
       `${points !== null ? `You broke ${name}: +${many(points, 'point')}` : isYou ? 'You were broken' : `${name} was broken`}${left === null ? '' : `, ${left} left`}`,
   },

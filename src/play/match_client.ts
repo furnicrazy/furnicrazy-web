@@ -158,10 +158,12 @@ export class MatchClient {
   }
   private above = (body: Body) => this.world.bodies.filter((b) => b !== body && isUnder(body, b));
 
+  /** Seconds that a match without a limit may still last because other rooms wait, as the server last told; null while none does. */
+  limit: number | null = null;
   /** Seconds until the match is over, or null if it has no limit. */
   get secondsLeft() {
     const { seconds } = this.start;
-    return seconds === null ? null : Math.max(0, seconds - (this.latest?.tick ?? 0) / this.hz);
+    return seconds === null ? this.limit : Math.max(0, seconds - (this.latest?.tick ?? 0) / this.hz);
   }
   /** Length of the next tick. A little off while too many or too few inputs wait on the server, until that is even again. */
   get tickSeconds() {

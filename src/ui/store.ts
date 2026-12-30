@@ -109,6 +109,14 @@ function receive(message: Exclude<Told, Snapshot> | ServerMessage) {
       return;
     case 'snap':
       return match.value?.receive(filler.fill(message));
+    case 'limit': {
+      const client = match.value;
+      if (!client) return;
+      // Every second that passes shows on the clock; why there is one is said once.
+      if ((client.limit === null) !== (message.seconds === null)) news(words.news.limit(message.seconds));
+      client.limit = message.seconds;
+      return;
+    }
     case 'out':
       left.value = message.left;
       news(
